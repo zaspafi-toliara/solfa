@@ -36,7 +36,7 @@ window.SF = window.SF || {};
           ${c.theory ? '<div class="muted">Teoria</div>' : `<div class="muted">${s.done} / ${s.total} vita${c.gen.length ? ' · + fanazarana fanampiny' : ''}</div>
           <div class="bar"><i style="width:${100 * s.done / Math.max(1, s.total)}%"></i></div>`}</div><div>›</div></div>`;
       }).join('')}`;
-    U.$$('.chap', lessonEl).forEach(d => d.onclick = () => showChapter(d.dataset.c));
+    U.$$('.chap', lessonEl).forEach(d => d.onclick = () => U.go('lesona', d.dataset.c));
   }
 
   function exPreview(e) {
@@ -94,7 +94,7 @@ window.SF = window.SF || {};
     }
     html += genPanel(ch);
     lessonEl.innerHTML = html;
-    U.$('#back', lessonEl).onclick = () => showList();
+    U.$('#back', lessonEl).onclick = () => U.back(() => U.go('lesona'));
     U.$$('[data-demo]', lessonEl).forEach(b => b.onclick = () => {
       const d = ch.demo[+b.dataset.demo];
       const base = M.doMidi(d.key) + SF.settings.voiceShift();
@@ -214,7 +214,7 @@ window.SF = window.SF || {};
     else if (ex.type === 'singr') runSingR(ex, ctx);
     else if (ex.type === 'ear') runEar(ex, ctx);
     else if (ex.type === 'tap') runTap(ex, ctx);
-    U.$('#x-back', exEl).onclick = () => { stopAll(); (ctx.back || (() => U.go('lesona')))(); };
+    U.$('#x-back', exEl).onclick = () => { stopAll(); U.back(ctx.back || (() => U.go('lesona'))); };
   }
 
   function finish(ex, ctx, score, extraHtml, onReplay) {

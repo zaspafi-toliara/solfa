@@ -45,11 +45,17 @@ window.SF = window.SF || {};
   function modal(html, onReady) {
     const m = $('#modal');
     $('.sheet', m).innerHTML = html;
+    if (!m.classList.contains('on')) history.pushState({ hpos: hpos, modal: true }, '');   // phone "back" closes it
     m.classList.add('on');
     m.onclick = e => { if (e.target === m) closeModal(); };
     if (onReady) onReady($('.sheet', m));
   }
-  function closeModal() { $('#modal').classList.remove('on'); }
+  function closeModal() {
+    const m = $('#modal');
+    if (!m.classList.contains('on')) return;
+    m.classList.remove('on');
+    if (history.state && history.state.modal) history.back();
+  }
   function stars(score) {
     if (score == null) return '';
     const n = score >= 0.9 ? 3 : score >= 0.7 ? 2 : score >= 0.4 ? 1 : 0;
@@ -76,7 +82,35 @@ window.SF = window.SF || {};
   const views = {};
   let current = null;
   function register(name, obj) { views[name] = obj; }
+  // ---- history: the phone's "back" button returns to the previous page ----
+  const hist = [];
+  let hpos = -1, fromPop = false;
+  function remember(name, arg) {
+    if (fromPop) return;
+    if (hpos < 0) { hist.push({ name, arg }); hpos = 0; history.replaceState({ hpos: 0 }, ''); return; }
+    const top = hist[hpos];
+    if (top && top.name === name && top.arg === arg) return;
+    hist.length = hpos + 1;
+    hist.push({ name, arg }); hpos++;
+    history.pushState({ hpos }, '');
+  }
+  window.addEventListener('popstate', e => {
+    const m = $('#modal');
+    if (m && m.classList.contains('on')) { m.classList.remove('on'); }
+    const p = e.state && e.state.hpos;
+    if (p == null || p === hpos || !hist[p]) return;
+    hpos = p;
+    fromPop = true;
+    try { go(hist[p].name, hist[p].arg); } finally { fromPop = false; }
+  });
+  /** in-app "back" buttons behave like the phone's back button */
+  function back(fallback) {
+    if (hpos > 0) history.back();
+    else if (fallback) fallback();
+  }
+
   function go(name, arg) {
+    remember(name, arg);
     if (current && views[current] && views[current].hide) views[current].hide();
     $$('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + name));
     $$('nav.bottom a').forEach(a => a.classList.toggle('on', a.dataset.v === name || (name === 'ex' && a.dataset.v === SF.ui.lastTab)));
@@ -98,7 +132,7 @@ window.SF = window.SF || {};
             <option value="high">Vehivavy / ankizy (Soprano, Alto)</option>
             <option value="low">Lehilahy (Ténor, Basse) — octave ambany</option>
           </select></label>
-        <label class="row"><input type="checkbox" id="st-oct"> Ekena na amin'ny oktava inona na inona (tsara ho an'ny vao manomboka)</label>
+        <label class="row"><input type="checkbox" id="st-oct"> Ekena na amin'ny octave inona na inona (tsara ho an'ny vao manomboka)</label>
         <label class="f">Fandeferana (cents): <b id="st-tolv"></b>
           <input type="range" id="st-tol" min="20" max="90" step="5"></label>
         <label class="row"><input type="checkbox" id="st-retry"> Avela hamerina in-3 raha diso</label>
@@ -129,7 +163,7 @@ window.SF = window.SF || {};
   }
 
   SF.store = store; SF.settings = settings; SF.progress = progress;
-  SF.ui = { $, $$, esc, toast, modal, closeModal, stars, keyOptions, needMic, register, go, settingsDialog, lastTab: 'lesona' };
+  SF.ui = { $, $$, esc, toast, modal, closeModal, stars, keyOptions, needMic, register, go, back, settingsDialog, lastTab: 'lesona' };
 
   window.addEventListener('DOMContentLoaded', () => {
     $$('nav.bottom a').forEach(a => a.onclick = e => { e.preventDefault(); SF.audio.ensure(); go(a.dataset.v); });

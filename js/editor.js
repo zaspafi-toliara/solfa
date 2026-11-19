@@ -87,7 +87,7 @@ window.SF = window.SF || {};
       });
       s.unit = s.beats === 6 ? 8 : 4; if (s.beats === 6) s.tempo = 150;
       const all = songs(); all[s.id] = s; SF.store.set('songs', all);
-      openSong(s.id);
+      U.go('hira', s.id);
     };
     U.$('#n-demo', el).onclick = () => {
       const mel = M.parseLine('d : r : m : d | d : r : m : d | m : f : s : - | m : f : s : - | s.l : s.f : m : d | s.l : s.f : m : d | d : s, : d : - | d : s, : d : -', 4).cells;
@@ -95,7 +95,7 @@ window.SF = window.SF || {};
       s.tempo = 96;
       s.voices.forEach((v, vi) => mel.forEach((c, i) => { v.cells[vi * 8 + i] = c; }));
       const all = songs(); all[s.id] = s; SF.store.set('songs', all);
-      openSong(s.id);
+      U.go('hira', s.id);
     };
     U.$('#n-ffpm', el).onclick = () => {
       const F = SF.lessons.FFPM1;
@@ -104,7 +104,7 @@ window.SF = window.SF || {};
       ['S', 'A', 'T', 'B'].forEach((v, vi) => { s.voices[vi].cells = M.parseLine(F[v], 2).cells; });
       s.lyrics = F.lyrics.slice();
       const all = songs(); all[s.id] = s; SF.store.set('songs', all);
-      openSong(s.id);
+      U.go('hira', s.id);
     };
     U.$('#n-imp', el).onchange = ev => {
       const f = ev.target.files[0]; if (!f) return;
@@ -114,11 +114,11 @@ window.SF = window.SF || {};
           if (!s.voices || !s.beats) throw new Error();
           s.id = 'h' + Date.now().toString(36);
           const all = songs(); all[s.id] = s; SF.store.set('songs', all);
-          openSong(s.id);
+          U.go('hira', s.id);
         } catch (e) { U.toast('Tsy rakitra hira mety io'); }
       });
     };
-    U.$$('[data-o]', el).forEach(b => b.onclick = () => openSong(b.dataset.o));
+    U.$$('[data-o]', el).forEach(b => b.onclick = () => U.go('hira', b.dataset.o));
     U.$$('[data-d]', el).forEach(b => b.onclick = () => {
       if (!confirm('Hofafana ve ity hira ity?')) return;
       const all = songs(); delete all[b.dataset.d]; SF.store.set('songs', all); showList();
@@ -162,7 +162,7 @@ window.SF = window.SF || {};
       <div class="keypad noprint" id="e-kp"></div>`;
     U.$('#e-title', el).value = song.title;
     U.$('#e-tempo', el).value = song.tempo;
-    U.$('#e-back', el).onclick = () => { stopPlay(); showList(); };
+    U.$('#e-back', el).onclick = () => { stopPlay(); U.back(() => U.go('hira')); };
     U.$('#e-title', el).oninput = e => { song.title = e.target.value; save(); };
     U.$('#e-key', el).onchange = e => { song.key = e.target.value; save(); };
     U.$('#e-tempo', el).onchange = e => { song.tempo = Math.max(30, Math.min(220, +e.target.value || 80)); save(); };
@@ -406,7 +406,7 @@ window.SF = window.SF || {};
       };
       U.$('#m-dup', sh).onclick = () => {
         const s = JSON.parse(JSON.stringify(song)); s.id = 'h' + Date.now().toString(36); s.title += ' (kopia)';
-        const all = songs(); all[s.id] = s; SF.store.set('songs', all); U.closeModal(); openSong(s.id);
+        const all = songs(); all[s.id] = s; SF.store.set('songs', all); U.closeModal(); setTimeout(() => U.go('hira', s.id), 80);
       };
       U.$('#m-clear', sh).onclick = () => {
         if (!confirm('Hofafana avokoa ny soratra ao amin\'io andalana io?')) return;
