@@ -18,6 +18,25 @@ txt <- sub("const VERSION = 'solfa-v[^']*';",
            sprintf("const VERSION = 'solfa-v%s';", format(Sys.time(), "%Y%m%d%H%M")), txt)
 writeLines(txt, sw)
 
+# --- shared songs: build hira/index.json from the .json files in hira/ ----
+# Put in hira/ the songs exported from «Fanoratana solfa» (📤 Avoaka). Delete a file to remove a song.
+hira_dir <- file.path(app_dir, "hira")
+if (dir.exists(hira_dir)) {
+  `%||%` <- function(a, b) if (is.null(a) || length(a) == 0) b else a
+  files <- setdiff(list.files(hira_dir, pattern = "\\.json$", ignore.case = TRUE), "index.json")
+  idx <- lapply(files, function(f) {
+    s <- tryCatch(jsonlite::fromJSON(file.path(hira_dir, f), simplifyVector = FALSE),
+                  error = function(e) { warning("Not a song file, skipped: ", f); NULL })
+    if (is.null(s) || is.null(s$measures)) return(NULL)
+    list(file = f, title = s$title %||% sub("\\..*$", "", f), author = s$author %||% "",
+         key = s$key %||% "", ts = s$ts %||% "", mood = s$mood %||% "", measures = length(s$measures))
+  })
+  idx <- Filter(Negate(is.null), idx)
+  idx <- idx[order(tolower(vapply(idx, `[[`, "", "title")))]
+  jsonlite::write_json(idx, file.path(hira_dir, "index.json"), auto_unbox = TRUE, pretty = TRUE)
+  message("hira/index.json: ", length(idx), " song(s)")
+}
+
 git <- function(...) {
   args <- c(...)
   message("> git ", paste(args, collapse = " "))

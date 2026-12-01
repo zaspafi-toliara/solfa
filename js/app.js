@@ -172,7 +172,14 @@ window.SF = window.SF || {};
     $('#btn-tuner').onclick = () => { SF.audio.ensure(); go('tuner'); };
     SF.auth.start(() => go('lesona'));
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      const hadSW = !!navigator.serviceWorker.controller;
       navigator.serviceWorker.register('sw.js').catch(() => { });
+      // a new version was installed in the background
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadSW) toast('Nohavaozina ny app. Hidio dia sokafy indray raha hampiasa ny kinova vaovao.', 5000);
+      });
+      // ask the phone not to delete the saved app and songs when space is low
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
     }
   });
 })(window.SF);

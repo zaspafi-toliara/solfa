@@ -1,29 +1,88 @@
-/* sw.js — keeps the app working offline. Change VERSION after every update so phones get the new files. */
+/* sw.js — keeps the app working offline.
+ * deploy.R changes VERSION at every publication, so phones download the new files once and keep them.
+ * App files: served from the phone first (opens at once, even with no or weak internet).
+ * Shared songs (hira/): new list fetched when the network answers quickly, otherwise the saved copy. */
 const VERSION = 'solfa-v3';
-const FILES = [
+const CORE = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './js/config.js', './js/auth.js', './js/music.js', './js/audio.js', './js/pitch.js', './js/staff.js', './js/lessons.js',
-  './js/app.js', './js/practice.js', './js/transcribe.js', './js/takelaka.js', './js/vendor/jspdf.umd.min.js',
-  './icons/icon-192.png', './icons/icon-512.png'
+  './js/app.js', './js/practice.js', './js/transcribe.js', './js/takelaka.js'
 ];
+const EXTRA = ['./js/vendor/jspdf.umd.min.js', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const c = await caches.open(VERSION);
+    // the app itself must be complete, otherwise this version is not installed and the previous one stays
+    await c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })));
+    await Promise.all(EXTRA.map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => { })));
+    // shared songs: the list and every song in it
+    try {
+      const r = await fetch('./hira/index.json', { cache: 'reload' });
+      if (r.ok) {
+        await c.put('./hira/index.json', r.clone());
+        const list = await r.json();
+        await Promise.all((list || []).map(s => c.add(new Request('./hira/' + encodeURIComponent(s.file), { cache: 'reload' })).catch(() => { })));
+      }
+    } catch (err) { }
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
-    .then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    const keys = await caches.keys();
+    const old = keys.filter(k => k !== VERSION);
+    // keep songs saved by an older version (they may not be on the new list yet)
+    const cur = await caches.open(VERSION);
+    for (const k of old) {
+      const oc = await caches.open(k);
+      for (const req of await oc.keys()) {
+        if (req.url.includes('/hira/') && !(await cur.match(req))) await cur.put(req, await oc.match(req));
+      }
+      await caches.delete(k);
+    }
+    await self.clients.claim();
+  })());
 });
 
-// Network first (to get updates), cache as fallback when offline
+const timeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request).then(r => {
-      const copy = r.clone();
-      caches.open(VERSION).then(c => c.put(e.request, copy));
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin) return;
+
+  // list of shared songs: network if it answers within 4 s, otherwise saved copy
+  if (url.pathname.endsWith('/hira/index.json')) {
+    e.respondWith((async () => {
+      const c = await caches.open(VERSION);
+      try {
+        const r = await timeout(fetch(req, { cache: 'no-cache' }), 4000);
+        if (r.ok) { c.put('./hira/index.json', r.clone()); return r; }
+      } catch (err) { }
+      return (await c.match('./hira/index.json')) || new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+    })());
+    return;
+  }
+
+  // everything else: saved copy first; if missing, network (and save it)
+  e.respondWith((async () => {
+    const c = await caches.open(VERSION);
+    const hit = await c.match(req, { ignoreSearch: true }) ||
+      (req.mode === 'navigate' ? (await c.match('./index.html')) || (await c.match('./')) : null);
+    if (hit) {
+      if (url.pathname.includes('/hira/')) fetch(req).then(r => { if (r.ok) c.put(req, r); }).catch(() => { });   // refresh a song quietly
+      return hit;
+    }
+    try {
+      const r = await fetch(req);
+      if (r.ok && r.type === 'basic') c.put(req, r.clone());
       return r;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('./index.html')))
-  );
+    } catch (err) {
+      if (req.mode === 'navigate') return (await c.match('./index.html')) || Response.error();
+      return Response.error();
+    }
+  })());
 });

@@ -121,7 +121,7 @@ window.SF = window.SF || {};
       const horizon = ctx.currentTime + 0.35;
       while (idx < evs.length && tAt(evs[idx].start) < horizon) {
         const e = evs[idx++];
-        const vol = opts.voiceVol ? opts.voiceVol[e.voice] : 1;
+        const vol = (opts.voiceVol ? opts.voiceVol[e.voice] : 1) * (e.vol == null ? 1 : e.vol);
         if (vol > 0) {
           const st = Math.max(e.start, from);
           note(e.midi, tAt(st), (e.start + e.dur - st) * spb * 0.97, { dest: bus, vol: 0.22 * vol, inst: opts.inst });

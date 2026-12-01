@@ -179,3 +179,14 @@ body.wide main { max-width: 1400px; }
 .klyr.ksolo { background: #faf5fc; } .klyr.ksolo .kly { color: #6c3483; }
 #k-kp .kp + .kp { margin-top: 5px; }
 #k-kp .kp button { padding: 4px 2px; }
+/* measure marks (Fanoratana solfa) */
+.kbg { font: 600 12px system-ui; color: var(--pri); margin-left: 4px; white-space: nowrap; }
+.kbg.knu { font: italic 700 14px Georgia, serif; color: var(--ink); }
+.kbg.ktx { font-weight: 400; font-style: italic; color: var(--muted); }
+.kmh.krs, .kmc.krs, .klyr.krs { border-left: 5px double var(--ink); }
+.kmh.kre, .kmc.kre, .klyr.kre, .kmh.kend, .kmc.kend, .klyr.kend { border-right: 5px double var(--ink); }
+/* read-only score («Hira» page) */
+.kbt.kro { display: flex; align-items: center; justify-content: center; min-height: 30px; padding: 4px 1px; font-size: 15px; white-space: nowrap; }
+.kly.kro { display: flex; align-items: center; justify-content: center; min-height: 24px; padding: 2px 1px; font-size: 13px; white-space: nowrap; }
+.ksys.kro .kmh { padding: 1px 3px; } .ksys.kro .klab { font-size: 11px; padding: 0 3px; }
+input[type=search] { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; min-height: 40px; }
