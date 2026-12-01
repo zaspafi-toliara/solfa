@@ -164,7 +164,7 @@ window.SF = window.SF || {};
     const box = U.$('#t-res', el);
     if (!r) { box.innerHTML = '<div class="card"><p>Tsy nisy feo re. Akaikezo kokoa ny telefaonina na ambanio ny «Fahatsapan\'ny mikrô» ao amin\'ny ⚙️.</p></div>'; return; }
     result = { cells: r.cells, key: r.key, beats, tempo, vi, shift };
-    const all = SF.store.get('songs', {});
+    const list = SF.takelaka.sheetList().filter(s => SF.takelaka.tsBeats(s.ts) === beats);
     box.innerHTML = `<div class="card"><h2>Vokatra</h2>
       <p class="muted">Dô dia <b>${M.keyLabel(r.key)}</b> · ${beats}/${beats === 6 ? 8 : 4}.
       ${Math.abs(r.tune) > 0.15 ? `Ny feonao dia ${r.tune > 0 ? 'avo' : 'ambany'} kely (${Math.round(r.tune * 100)} cents) amin'ny ankapobeny — voahitsy.` : ''}
@@ -176,10 +176,10 @@ window.SF = window.SF || {};
         <button id="r-rec">🎧 Henoy ny feonao</button>
       </div>
       <canvas class="curve" id="r-curve" style="margin-top:10px"></canvas>
-      <h3 style="margin-top:12px">Alefaso ao amin'ny «Hira»</h3>
+      <h3 style="margin-top:12px">Alefaso ao amin'ny «Fanoratana solfa»</h3>
       <div class="row"><select id="r-target"><option value="new">Hira vaovao</option>
-        ${Object.values(all).sort((a, b) => b.updated - a.updated).map(s => `<option value="${s.id}">${U.esc(s.title)}</option>`).join('')}</select>
-        <select id="r-voice">${M.VOICE_DEFS.map((v, i) => `<option value="${i}"${i === vi ? ' selected' : ''}>${v.label}</option>`).join('')}</select>
+        ${list.map(s => `<option value="${s.id}">${U.esc(s.title)}</option>`).join('')}</select>
+        <select id="r-voice">${SF.takelaka.VOICES.map(v => `<option value="${v.id}"${v.id === M.VOICE_DEFS[vi].name ? ' selected' : ''}>${v.name}</option>`).join('')}</select>
         <button class="ok" id="r-send">➡ Alefaso</button></div>
       <audio id="r-audio" style="display:none"></audio></div>`;
     const staffBox = U.$('#r-staff', box);
@@ -206,7 +206,7 @@ window.SF = window.SF || {};
     U.$('#r-rec', box).onclick = () => { if (recUrl) { au.src = recUrl; au.play(); } };
     U.$('#r-send', box).onclick = () => {
       // if the user changed the key, keep the same sounding pitches? No: the key is only the "do" label we write.
-      SF.editor.addVoiceCells(U.$('#r-target', box).value, +U.$('#r-voice', box).value, result.cells,
+      SF.takelaka.addVoiceCells(U.$('#r-target', box).value, U.$('#r-voice', box).value, result.cells,
         { key: result.key, beats, tempo, title: 'Hira nohiraina ' + new Date().toLocaleDateString() });
     };
     drawCurve(U.$('#r-curve', box), r.base, r.tune);

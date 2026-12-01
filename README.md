@@ -7,8 +7,8 @@ Offline web app (PWA) for learning tonic sol-fa in a Malagasy choir. Interface i
 | Page | What it does |
 |---|---|
 | 📚 **Lesona** | 11 chapters (clef theory, gamme & intervalles, gadona ×4, mineur, altérations, harmonie, reprise/D.C./D.S./legato, hira fohy incl. FFPM 1), 150+ fixed exercises, plus unlimited generated exercises per chapter (3–15 notes, 2–8 mesures) |
-| 🎼 **Hira** | Empty sol-fa sheet (2/4, 3/4, 4/4, 6/8), S A T B + lyrics, keypad entry, playback, "Hirao ny anjarako", paste text, export/share `.json`, print/PDF. Examples: FFPM 1, Frère Jacques |
-| 🎙 **Hirao** | Sing one voice part with the métronome → sol-fa is written automatically → listen, correct, send to *Hira* |
+| 🎙 **Hirao** | Sing one voice part with the métronome → sol-fa is written automatically → listen, correct, send to a voice (Solo/S/A/T/B) of a song in *Fanoratana solfa* |
+| ✍️ **Fanoratana solfa** | Sol-fa sheet typed beat by beat (Solo + S A T B + 2 lyric lines, 2/4 3/4 4/4 6/4 6/8; separators drawn automatically; empty beat = hold, empty measure = silence). Player per voice (on/off, "Io ihany", volume, octave), from/to measure, loop, métronome, count-in, playing beat highlighted. Lyrics are one box per beat (Solo lyrics under Solo, 2 choir lines under Basse; Tab moves beat by beat). Tempo word (top left) and author (top right). Typing `;` becomes `.,`. Keypad for phones (🔢 Bokotra solfa: d r m f s l t, ' , . ., – ∅, di ri fi si te, arrows; the phone keyboard stays hidden). Examples: FFPM 1, Frère Jacques, a short Solo + choir example. Songs saved in the old **Hira** page are copied here once automatically (the Hira page and `js/editor.js` are no longer used). Several sheets, `.json` export/import, sol-fa text, print, and **📄 PDF** (A4, no voice labels, made with jsPDF 4.2.1 in `js/vendor/`, MIT licence, loaded only when the button is pressed). Stored in localStorage key `sf.takelaka` (view id `takelaka`). Code: `js/takelaka.js` |
 | 🎯 (top bar) | Pitch meter |
 
 ## Exercise types

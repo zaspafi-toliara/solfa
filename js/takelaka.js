@@ -1,0 +1,710 @@
+/* takelaka.js — «Fanoratana solfa» page: sol-fa sheet by beat boxes (Solo + S A T B + 2 lyric lines), with a per-voice player.
+ * Each measure has one box per beat; the separators (: and ¦) are drawn by the page.
+ * Inside a box:  d.r = halves · d.,r = 3/4 + 1/4 · -.fm = hold half then f m as quarters · typing ; gives .,
+ * Empty box = "-" (hold). A measure left completely empty in a voice = silence. "x" = silent beat.
+ */
+window.SF = window.SF || {};
+(function (SF) {
+  'use strict';
+  const M = SF.music, A = SF.audio, U = SF.ui;
+
+  const VOICES = [
+    { id: 'Solo', name: 'Solo', oct: 0, col: '#8e44ad' },
+    { id: 'S', name: 'Soprano', oct: 0, col: '#c0392b' },
+    { id: 'A', name: 'Alto', oct: 0, col: '#c77c02' },
+    { id: 'T', name: 'Ténor', oct: -1, col: '#1e8449' },
+    { id: 'B', name: 'Basse', oct: -1, col: '#2471a3' }
+  ];
+  const LYR = [{ id: 'lys', name: 'Tonon. solo' }, { id: 'ly1', name: 'Tonon. 1' }, { id: 'ly2', name: 'Tonon. 2' }];
+  // order of the lines in each system: solo lyrics right under the Solo line, choir lyrics under the Basse
+  const ROWS = [{ v: 'Solo' }, { l: 'lys' }, { v: 'S' }, { v: 'A' }, { v: 'T' }, { v: 'B' }, { l: 'ly1' }, { l: 'ly2' }];
+  const VBY = Object.fromEntries(VOICES.map(v => [v.id, v])), LBY = Object.fromEntries(LYR.map(l => [l.id, l]));
+  const TS = {
+    '2/4': { n: 2, seps: [':'], unit: 1 },
+    '3/4': { n: 3, seps: [':', ':'], unit: 1 },
+    '4/4': { n: 4, seps: [':', '¦', ':'], unit: 1 },
+    '6/4': { n: 6, seps: [':', ':', '¦', ':', ':'], unit: 1 },
+    '6/8': { n: 6, seps: [':', ':', '¦', ':', ':'], unit: 1 / 3 }
+  };
+  const SEMI = { d: 0, di: 1, ra: 1, r: 2, re: 2, ri: 3, ma: 3, me: 3, m: 4, f: 5, fi: 6, fe: 6, s: 7, si: 8, se: 8, lo: 8, l: 9, le: 10, li: 10, ta: 10, te: 10, t: 11 };
+
+  let el, data, sh, ctrl = null, userStop = false, actM = -1, actB = -1;
+
+  // ---------- storage ----------
+  const blank = n => { const m = {}; VOICES.forEach(v => m[v.id] = Array(n).fill('')); LYR.forEach(l => m[l.id] = Array(n).fill('')); return m; };
+  const newSheet = title => ({
+    id: 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+    title: title || 'Hira vaovao', author: '', mood: '', key: 'D', tempo: 80, ts: '4/4', per: 2,
+    voices: Object.fromEntries(VOICES.map(v => [v.id, { on: true, vol: 0.8, oct: v.oct }])),
+    measures: Array.from({ length: 8 }, () => blank(4)), updated: Date.now()
+  });
+  function fixSheet(s) {
+    const d = newSheet(); s = Object.assign(d, s);
+    if (!TS[s.ts]) s.ts = '4/4';
+    const n = TS[s.ts].n, vs = {};
+    VOICES.forEach(v => { vs[v.id] = Object.assign({ on: true, vol: 0.8, oct: v.oct }, (s.voices || {})[v.id] || {}); });
+    s.voices = vs;
+    s.measures = (s.measures || []).map(m => {
+      const o = blank(n);
+      VOICES.forEach(v => {
+        let x = m[v.id];
+        if (typeof x === 'string') x = x.trim() ? x.split(/[:!|¦]/).map(t => t.trim()) : [];
+        if (!Array.isArray(x)) x = [];
+        o[v.id] = Array.from({ length: n }, (_, i) => String(x[i] == null ? '' : x[i]).trim());
+      });
+      LYR.forEach(l => {
+        let x = m[l.id];
+        if (typeof x === 'string') x = [x];                      // older sheets: one text per measure
+        if (!Array.isArray(x)) x = [];
+        o[l.id] = Array.from({ length: n }, (_, i) => String(x[i] == null ? '' : x[i]));
+      });
+      return o;
+    });
+    if (!s.measures.length) s.measures = [blank(n)];
+    s.author = String(s.author || ''); s.mood = String(s.mood || '');
+    return s;
+  }
+  function load() {
+    data = SF.store.get('takelaka', null);
+    if (!data || !data.sheets) data = { cur: null, sheets: {} };
+    Object.keys(data.sheets).forEach(k => data.sheets[k] = fixSheet(data.sheets[k]));
+    const moved = migrateHira();
+    if (moved) { SF.store.set('takelaka', data); setTimeout(() => U.toast(`Hira ${moved} avy amin'ny pejy «Hira» taloha no nafindra eto.`, 4000), 300); }
+    else if (!data.hiraDone) data.hiraDone = true;
+    if (!data.sheets[data.cur]) {
+      const ids = Object.keys(data.sheets);
+      if (ids.length) data.cur = ids[0]; else { const s = newSheet(); data.sheets[s.id] = s; data.cur = s.id; }
+    }
+    sh = data.sheets[data.cur];
+  }
+  let saveT = null;
+  function save() { clearTimeout(saveT); saveT = setTimeout(flush, 300); }
+  function flush() { clearTimeout(saveT); saveT = null; if (sh) { sh.updated = Date.now(); SF.store.set('takelaka', data); } }
+  const nB = () => TS[sh.ts].n;
+  const isEmpty = a => a.every(x => !x.trim());
+
+  // ---------- parser: one beat -> events in [0,1) ----------
+  function tokenize(str) {
+    const out = [], s = str.toLowerCase().replace(/’|`|´/g, "'"); let bad = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '-' || c === '–') { out.push({ k: 'hold' }); continue; }
+      if (c === 'x' || c === '*') { out.push({ k: 'rest' }); continue; }
+      if ('drmfslt'.includes(c)) {
+        let name = c; const n = s[i + 1];
+        if (n && 'aeio'.includes(n) && SEMI[c + n] !== undefined) { name = c + n; i++; }
+        let oct = 0;
+        while (i + 1 < s.length && "',".includes(s[i + 1])) { oct += s[i + 1] === ',' ? -1 : 1; i++; }
+        out.push({ k: 'note', semi: SEMI[name] + 12 * oct }); continue;
+      }
+      bad = true;
+    }
+    return { toks: out, bad };
+  }
+  function segments(p) {
+    const segs = []; let cur = '', sep = null;
+    for (let i = 0; i < p.length; i++) {
+      if (p[i] === '.') { segs.push({ text: cur, sep }); cur = ''; if (p[i + 1] === ',') { sep = '.,'; i++; } else sep = '.'; }
+      else cur += p[i];
+    }
+    segs.push({ text: cur, sep });
+    let starts = segs.map((g, i) => i === 0 ? 0 : g.sep === '.,' ? 0.75 : 0.5);
+    const ok = segs.some(g => g.sep === '.,') && starts.every((v, i) => i === 0 || v > starts[i - 1]);
+    if (!ok) starts = segs.map((_, i) => i / segs.length);
+    return segs.map((g, i) => ({ text: g.text, t: starts[i], d: (i + 1 < segs.length ? starts[i + 1] : 1) - starts[i] }));
+  }
+  function parseBeat(raw) {
+    let b = (raw || '').replace(/\s+/g, '').replace(/;/g, '.,'); if (!b) b = '-';
+    const ev = []; let bad = false;
+    segments(b).forEach(sg => {
+      const r = tokenize(sg.text); bad = bad || r.bad;
+      const st = sg.t, sd = sg.d;
+      if (!r.toks.length) { ev.push({ k: 'rest', t: st, d: sd }); return; }
+      const td = sd / r.toks.length;
+      r.toks.forEach((tk, ti) => ev.push(Object.assign({ t: st + ti * td, d: td }, tk)));
+    });
+    return { ev, bad };
+  }
+  /** events of the whole sheet, in beats from measure 0 */
+  function events(to) {
+    const out = [], n = nB(), base = M.doMidi(sh.key);
+    VOICES.forEach((v, vi) => {
+      const shift = 12 * sh.voices[v.id].oct; let last = null;
+      for (let mi = 0; mi <= to; mi++) {
+        const arr = sh.measures[mi][v.id];
+        if (isEmpty(arr)) { last = null; continue; }
+        arr.forEach((b, bi) => parseBeat(b).ev.forEach(e => {
+          const t = mi * n + bi + e.t;
+          if (e.k === 'note') { last = { midi: base + shift + e.semi, start: t, dur: e.d, voice: vi }; out.push(last); }
+          else if (e.k === 'hold') { if (last && Math.abs(last.start + last.dur - t) < 1e-6) last.dur += e.d; }
+          else last = null;
+        }));
+      }
+    });
+    return out;
+  }
+
+  // ---------- playback ----------
+  function range() {
+    const n = sh.measures.length;
+    const from = Math.min(Math.max(1, +U.$('#k-from', el).value || 1), n) - 1;
+    let to = +U.$('#k-to', el).value;
+    to = to ? Math.min(Math.max(to, from + 1), n) - 1 : n - 1;
+    return [from, to];
+  }
+  function play() {
+    stop(); userStop = false;
+    A.ensure();
+    const [from, to] = range(), T = TS[sh.ts], n = T.n;
+    ctrl = A.play({
+      events: events(to).filter(e => e.start < (to + 1) * n),
+      tempo: sh.tempo / T.unit, beatsPerMeasure: n,
+      countIn: U.$('#k-count', el).checked ? n : 0,
+      metronome: U.$('#k-metro', el).checked,
+      voiceVol: VOICES.map(v => sh.voices[v.id].on ? sh.voices[v.id].vol : 0),
+      from: from * n, minLength: (to + 1) * n,
+      onTick: b => b < from * n ? setActive(-1, -1) : setActive(Math.floor(b / n), Math.floor(b % n)),
+      onEnd: () => { ctrl = null; setActive(-1, -1); playBtn(); if (!userStop && U.$('#k-loop', el) && U.$('#k-loop', el).checked) play(); }
+    });
+    playBtn();
+  }
+  function stop() { userStop = true; if (ctrl) { const c = ctrl; ctrl = null; c.stop(); } setActive(-1, -1); playBtn(); }
+  function playBtn() { const b = el && U.$('#k-play', el); if (b) b.textContent = ctrl ? '▶ Averina' : '▶ Alefa'; }
+  function setActive(mi, bi) {
+    if (mi === actM && bi === actB) return;
+    if (mi !== actM) {
+      U.$$('.kplay', el).forEach(e => e.classList.remove('kplay'));
+      if (mi >= 0) {
+        const els = U.$$(`.kmh[data-m="${mi}"],.kmc[data-m="${mi}"],.klyr[data-m="${mi}"]`, el);
+        els.forEach(e => e.classList.add('kplay'));
+        if (U.$('#k-follow', el).checked && els[0]) els[0].scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      }
+    }
+    U.$$('.kbt.know', el).forEach(e => e.classList.remove('know'));
+    if (mi >= 0) U.$$(`.kbt[data-m="${mi}"][data-b="${bi}"]`, el).forEach(e => e.classList.add('know'));
+    actM = mi; actB = bi;
+  }
+
+  // ---------- page ----------
+  U.register('takelaka', {
+    init(e) { el = e; },
+    show() { document.body.classList.add('wide'); load(); page(); },
+    hide() { stop(); if (saveT) flush(); document.body.classList.remove('wide'); el.classList.remove('printme'); }
+  });
+
+  function page() {
+    const list = Object.values(data.sheets).sort((a, b) => b.updated - a.updated);
+    el.innerHTML = `
+      <div class="card noprint">
+        <h2>✍️ Fanoratana solfa</h2>
+        <div class="row">
+          <label class="f grow">Hira<select id="k-sheet">${list.map(s => `<option value="${s.id}"${s.id === sh.id ? ' selected' : ''}>${U.esc(s.title)}</option>`).join('')}</select></label>
+          <button class="small" id="k-new">➕ Vaovao</button>
+          <button class="small" id="k-delsheet" title="Fafao ity hira ity">🗑</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label class="f grow">Lohateny<input type="text" id="k-title"></label>
+          <label class="f">Dô dia<select id="k-key">${U.keyOptions(sh.key)}</select></label>
+          <label class="f">Mesure<select id="k-ts">${Object.keys(TS).map(k => `<option${k === sh.ts ? ' selected' : ''}>${k}</option>`).join('')}</select></label>
+          <label class="f"><span id="k-tlab"></span><input type="number" id="k-tempo" min="20" max="240" step="2" style="width:76px"></label>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label class="f grow">Gadona (ambony ankavia)<input type="text" id="k-mood" list="k-moods" placeholder="ohatra: Milantolanto"></label>
+          <label class="f grow">Mpamorona (ambony ankavanana)<input type="text" id="k-author" placeholder="ohatra: T&amp;F Anarana"></label>
+          <datalist id="k-moods"><option value="Miadana"><option value="Milantolanto"><option value="Marisika"><option value="Haingana"></datalist>
+        </div>
+      </div>
+      <div class="card noprint kbar">
+        <div class="row">
+          <button class="pri" id="k-play">▶ Alefa</button><button id="k-stop">■ Ajanony</button>
+          <label class="f">Avy amin'ny<input type="number" id="k-from" min="1" value="1" style="width:66px"></label>
+          <label class="f">Hatramin'ny<input type="number" id="k-to" min="1" placeholder="farany" style="width:76px"></label>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <label class="row"><input type="checkbox" id="k-loop"> Averina foana</label>
+          <label class="row"><input type="checkbox" id="k-metro"> Métronome</label>
+          <label class="row"><input type="checkbox" id="k-count" checked> Isaina aloha</label>
+          <label class="row"><input type="checkbox" id="k-follow" checked> Arahina</label>
+        </div>
+      </div>
+      <div class="kmix noprint" id="k-mix"></div>
+      <details class="card noprint"><summary><b>❓ Ahoana ny fanoratana?</b></summary>
+        <ul class="khelp">
+          <li>Safidio indray mandeha ny <b>mesure</b> (2/4, 3/4, 4/4, 6/4, 6/8). Efa misy toerana iray isaky ny temps, ary efa voasoratra ny <code>:</code> sy <code>¦</code>. Ny feo ihany no soratanao.</li>
+          <li>Feo: <code>d r m f s l t</code> · ambony <code>d'</code> · ambany <code>s,</code> · dièse <code>di ri fi si li</code> · bémol <code>ra ma lo ta</code> (na <code>te</code>). Azo soratana koa <code>fe</code> = fi, <code>se</code> = si, <code>le</code> = li.</li>
+          <li>Toerana banga = <code>-</code> (tohizana ny feo teo aloha). <code>x</code> = silence. Mesure banga tanteraka amin'ny feo iray = mangina io feo io (ohatra: ny amboarampeo mandritra ny solo).</li>
+          <li><code>d.r</code> = demi-temps · <code>d.,r</code> = ¾ + ¼ · <code>-.,r</code> = tohizana ¾ dia r · <code>.m</code> = silence ½ dia m · <code>-.fm</code> = tohizana ½ dia f sy m (¼ avy). Raha manoratra <code>;</code> ianao dia lasa <code>.,</code> ho azy.</li>
+          <li>Fitendry: <code>Espace</code>, <code>:</code> na <code>!</code> = temps manaraka · <code>Entrée</code> = feo manaraka · <code>⌫</code> amin'ny toerana banga = miverina. Mena ny toerana raha misy litera tsy fantatra.</li>
+          <li>Tononkira: toerana iray isaky ny temps. <code>Tab</code> = temps manaraka (mandeha amin'ny mesure manaraka rehefa tapitra), <code>Maj+Tab</code> = miverina.</li>
+          <li>6/8: ny tempo dia isaina amin'ny ♩. (2 isaky ny mesure). Ténor sy Basse: octave iray ambany noho ny voasoratra (azo ovaina eo amin'ny feo tsirairay). Tsindrio ny laharan'ny mesure raha hanomboka eo.</li>
+        </ul></details>
+      <div id="k-score"></div>
+      <div class="keypad noprint" id="k-kp" style="display:none"></div>
+      <div class="row noprint" style="margin:4px 0 12px">
+        <button class="small" id="k-add">+ Mesure 4</button>
+        <label class="row" style="font-size:14px"><input type="checkbox" id="k-kpon"> 🔢 Bokotra solfa (finday)</label>
+        <label class="row" style="font-size:14px">Mesure isaky ny andalana<select id="k-per">${[1, 2, 3, 4, 5, 6].map(p => `<option${p === sh.per ? ' selected' : ''}>${p}</option>`).join('')}</select></label>
+      </div>
+      <div class="card noprint"><div class="row">
+        <button class="small" id="k-exp">📤 Avoaka (.json)</button>
+        <label class="btn small">📂 Ampidiro<input type="file" id="k-imp" accept=".json,application/json" style="display:none"></label>
+        <button class="small" id="k-txt">📋 Solfa ho soratra</button>
+        <button class="small" id="k-pdf">📄 PDF</button>
+        <button class="small" id="k-print">🖨 Atontay</button>
+        <button class="small" id="k-ex">🎵 Ohatra</button>
+        <button class="small" id="k-clr">Fafao ny mesure rehetra</button>
+      </div><p class="muted" style="margin:8px 0 0">Voatahiry ao amin'ity finday/solosaina ity ihany. Ampiasao ny «Avoaka» hizarana na hitahiry.</p></div>`;
+    U.$('#k-title', el).value = sh.title;
+    U.$('#k-mood', el).value = sh.mood;
+    U.$('#k-author', el).value = sh.author;
+    U.$('#k-tempo', el).value = sh.tempo;
+    tlab();
+    mixer(); score(); bind();
+  }
+  const tlab = () => { U.$('#k-tlab', el).textContent = sh.ts === '6/8' ? 'Tempo ♩.=' : 'Tempo ♩='; };
+
+  function mixer() {
+    U.$('#k-mix', el).innerHTML = VOICES.map(v => {
+      const vs = sh.voices[v.id];
+      return `<div class="kvc" style="--c:${v.col}">
+        <label class="row"><input type="checkbox" data-on="${v.id}"${vs.on ? ' checked' : ''}><b>${v.name}</b></label>
+        <button class="small" data-only="${v.id}" title="Io feo io ihany no alefa">Io ihany</button>
+        <div class="row ksub">Hamafiny<input type="range" min="0" max="1" step="0.05" value="${vs.vol}" data-vol="${v.id}" aria-label="${v.name}">
+          <select data-oct="${v.id}" aria-label="Octave ${v.name}">${[-2, -1, 0, 1].map(o => `<option value="${o}"${o === vs.oct ? ' selected' : ''}>${o > 0 ? '+' : ''}${o} oct</option>`).join('')}</select></div>
+      </div>`;
+    }).join('') + `<div class="kvc" style="--c:var(--pri)"><b>Feo rehetra</b><button class="small" id="k-all">Alefa daholo</button>
+      <div class="ksub muted">Ahenao ny hamafin'ny hafa mba handrenesana tsara ny anjaranao.</div></div>`;
+  }
+
+  const checkBeat = inp => { const bad = parseBeat(inp.value).bad; inp.classList.toggle('kbad', bad); inp.title = bad ? 'Misy litera tsy fantatra' : ''; };
+  function score() {
+    const n = sh.measures.length, per = sh.per, T = TS[sh.ts], nb = T.n;
+    const mw = nb * 40 + (nb - 1) * 10;
+    let h = `<div class="khead"><span class="kmood">${U.esc(sh.mood)}</span><span class="ktit"><b>${U.esc(sh.title)}</b><small>Dô dia ${M.keyLabel(sh.key)} · ${sh.ts}</small></span><span class="kauth">${U.esc(sh.author)}</span></div>`;
+    for (let s = 0; s < n; s += per) {
+      h += `<div class="ksys" style="grid-template-columns:64px repeat(${per},minmax(${mw}px,1fr))"><div class="klab"></div>`;
+      for (let i = s; i < s + per; i++) h += i < n ? `<div class="kmh" data-m="${i}"><button class="small knum" data-play="${i}" title="Alefa avy eto">${i + 1}</button><span class="grow"></span><button class="small kx noprint" data-ins="${i}" title="Mesure vaovao aorian'ity">+</button><button class="small kx noprint" data-del="${i}" title="Fafao ity mesure ity">×</button></div>` : '<div class="kmh"></div>';
+      ROWS.forEach(row => {
+        if (row.v) {
+          const v = VBY[row.v];
+          h += `<div class="klab" style="color:${v.col}">${v.id}</div>`;
+          for (let i = s; i < s + per; i++) {
+            if (i >= n) { h += '<div class="kmc"></div>'; continue; }
+            h += `<div class="kmc" data-m="${i}">` + sh.measures[i][v.id].map((b, bi) => (bi ? `<span class="ksep">${T.seps[bi - 1]}</span>` : '') +
+              `<input class="kbt" data-m="${i}" data-r="${v.id}" data-b="${bi}"${kpOn() ? ' inputmode="none"' : ''} value="${U.esc(b)}" placeholder="-" aria-label="${v.name} mesure ${i + 1} temps ${bi + 1}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">`).join('') + '</div>';
+          }
+        } else {
+          const l = LBY[row.l];
+          h += `<div class="klab${l.id === 'lys' ? ' ksolo' : ''}">${l.name}</div>`;
+          for (let i = s; i < s + per; i++) {
+            if (i >= n) { h += '<div class="klyr"></div>'; continue; }
+            h += `<div class="klyr${l.id === 'lys' ? ' ksolo' : ''}" data-m="${i}">` + sh.measures[i][l.id].map((t, bi) =>
+              `<input class="kly" data-m="${i}" data-l="${l.id}" data-b="${bi}" value="${U.esc(t)}" aria-label="${l.name} mesure ${i + 1} temps ${bi + 1}" autocomplete="off" spellcheck="false">`).join('') + '</div>';
+          }
+        }
+      });
+      h += '</div>';
+    }
+    U.$('#k-score', el).innerHTML = h;
+    U.$$('.kbt', el).forEach(checkBeat);
+    actM = actB = -1;
+  }
+  function focusBeat(r, m, b) {
+    const n = nB(); if (b >= n) { m++; b = 0; } if (b < 0) { m--; b = n - 1; }
+    const e = U.$(`.kbt[data-r="${r}"][data-m="${m}"][data-b="${b}"]`, el);
+    if (e) { e.focus(); e.select(); }
+  }
+  function switchSheet(id) { stop(); data.cur = id; sh = data.sheets[id]; SF.store.set('takelaka', data); page(); }
+  function solfaText() {
+    const T = TS[sh.ts], n = sh.measures.length, per = sh.per, L = [];
+    L.push(`${sh.title}   Dô dia ${sh.key}   ${sh.ts}`); if (sh.mood || sh.author) L.push([sh.mood, sh.author].filter(Boolean).join('   —   ')); L.push('');
+    for (let s = 0; s < n; s += per) {
+      const ms = sh.measures.slice(s, s + per);
+      L.push(`Mesure ${s + 1}–${s + ms.length}`);
+      ROWS.forEach(row => {
+        if (row.v) {
+          if (ms.every(m => isEmpty(m[row.v]))) return;
+          L.push(row.v.padEnd(11) + '| ' + ms.map(m => isEmpty(m[row.v]) ? '' : m[row.v].map((b, i) => (i ? ` ${T.seps[i - 1]} ` : '') + (b || '-')).join('')).join(' | ') + ' |');
+        } else if (ms.some(m => !isEmpty(m[row.l]))) L.push(LBY[row.l].name.padEnd(11) + '| ' + ms.map(m => m[row.l].map(t => t.trim() || ' ').join(' : ')).join(' | ') + ' |');
+      });
+      L.push('');
+    }
+    return L.join('\n');
+  }
+
+  // ---------- songs in the old «Hira» format (Hira page removed; Hirao and examples still produce it) ----------
+  // Hira format: one cell per beat, empty cell = silence, voices S A T B, lyrics per beat.
+  const HTS = { 2: '2/4', 3: '3/4', 4: '4/4' };
+  function songToSheet(song) {
+    const beats = song.beats || 4;
+    const ts = beats === 6 ? (song.unit === 4 ? '6/4' : '6/8') : (HTS[beats] || '4/4');
+    const n = TS[ts].n, nMeas = Math.max(1, song.measures || Math.ceil(((song.voices[0] || {}).cells || []).length / beats));
+    const s = newSheet(song.title);
+    Object.assign(s, { key: song.key || 'C', author: song.author || '', ts, tempo: ts === '6/8' ? Math.max(20, Math.round((song.tempo || 150) / 3)) : (song.tempo || 80) });
+    s.measures = Array.from({ length: nMeas }, () => blank(n));
+    (song.voices || []).forEach(v => {
+      const id = ['S', 'A', 'T', 'B'].includes(v.name) ? v.name : null; if (!id) return;
+      for (let mi = 0; mi < nMeas; mi++) {
+        const src = (v.cells || []).slice(mi * beats, mi * beats + beats).map(c => String(c || '').replace(/\{[^}]*\}/g, '').trim());
+        if (src.every(c => !c)) continue;
+        s.measures[mi][id] = Array.from({ length: n }, (_, bi) => (src[bi] == null ? '' : src[bi]) || 'x');
+      }
+    });
+    for (let mi = 0; mi < nMeas; mi++) s.measures[mi].ly1 = Array.from({ length: n }, (_, bi) => String((song.lyrics || [])[mi * beats + bi] || ''));
+    return fixSheet(s);
+  }
+  /** one-time copy of the songs saved in the old Hira page, so nobody loses them */
+  function migrateHira() {
+    if (data.hiraDone) return 0;
+    const songs = Object.values(SF.store.get('songs', {}) || {});
+    songs.sort((a, b) => (a.updated || 0) - (b.updated || 0)).forEach(song => {
+      try { const s = songToSheet(song); s.updated = song.updated || Date.now(); data.sheets[s.id] = s; data.cur = s.id; } catch (e) { }
+    });
+    data.hiraDone = true;
+    return songs.length;
+  }
+  /** called from «Hirao»: put the sung cells (Hira format, one per beat) into a voice of a song */
+  function addVoiceCells(target, voiceId, cells, meta) {
+    load();
+    const ts = meta.beats === 6 ? '6/8' : (HTS[meta.beats] || '4/4'), n = TS[ts].n;
+    let s = data.sheets[target];
+    if (!s) {
+      s = newSheet(meta.title || 'Hira nohiraina');
+      Object.assign(s, { key: meta.key || 'C', ts, tempo: ts === '6/8' ? Math.round((meta.tempo || 150) / 3) : (meta.tempo || 80), measures: [] });
+      s = fixSheet(s); s.measures = []; data.sheets[s.id] = s;
+    } else if (TS[s.ts].n !== meta.beats) {
+      U.toast(`Tsy mitovy ny mesure: ${s.ts} io hira io. Mifidiana «Hira vaovao».`, 4000); return;
+    }
+    const nMeas = Math.ceil(cells.length / n);
+    while (s.measures.length < nMeas) s.measures.push(blank(n));
+    for (let mi = 0; mi < nMeas; mi++) {
+      const src = cells.slice(mi * n, mi * n + n).map(c => String(c || '').trim());
+      s.measures[mi][voiceId] = src.every(c => !c) ? Array(n).fill('') : Array.from({ length: n }, (_, bi) => src[bi] || 'x');
+    }
+    data.cur = s.id; sh = s; flush();
+    U.go('takelaka');
+  }
+  function sheetList() { load(); return Object.values(data.sheets).sort((a, b) => b.updated - a.updated).map(s => ({ id: s.id, title: s.title, ts: s.ts })); }
+  SF.takelaka = { addVoiceCells, sheetList, VOICES, tsBeats: ts => (TS[ts] || TS['4/4']).n };
+
+  // ---------- PDF (jsPDF, loaded only when needed; stored in js/vendor so it works offline) ----------
+  let pdfLib = null;
+  function loadPdfLib() {
+    if (window.jspdf) return Promise.resolve(window.jspdf.jsPDF);
+    if (!pdfLib) pdfLib = new Promise((ok, no) => {
+      const sc = document.createElement('script'); sc.src = 'js/vendor/jspdf.umd.min.js';
+      sc.onload = () => window.jspdf ? ok(window.jspdf.jsPDF) : no(); sc.onerror = () => { pdfLib = null; no(); };
+      document.head.appendChild(sc);
+    });
+    return pdfLib;
+  }
+  async function exportPdf() {
+    let JsPDF;
+    try { JsPDF = await loadPdfLib(); } catch (e) { U.toast('Tsy voasokatra ny fitaovana PDF. Andramo indray rehefa misy internet.'); return; }
+    U.toast('Amboarina ny PDF…', 1500);
+    const T = TS[sh.ts], nb = T.n, n = sh.measures.length;
+    const doc = new JsPDF({ unit: 'mm', format: 'a4' });
+    const PW = 210, PH = 297, X0 = 14, USE = PW - 2 * X0;
+    // width of one beat from the longest box (notes and lyrics), then as many measures per line as fit
+    doc.setFont('courier', 'normal'); doc.setFontSize(10);
+    let maxW = doc.getTextWidth('-');
+    sh.measures.forEach(m => VOICES.forEach(v => m[v.id].forEach(b => { maxW = Math.max(maxW, doc.getTextWidth(b)); })));
+    doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5);
+    let lyW = 0;
+    sh.measures.forEach(m => LYR.forEach(l => m[l.id].forEach(t => { lyW = Math.max(lyW, doc.getTextWidth(t.trim())); })));
+    const beatW = Math.max(9, maxW + 4.5, Math.min(lyW + 1.5, 16)), measW = beatW * nb;
+    const per = Math.max(1, Math.min(8, Math.floor(USE / measW)));
+    const fit = (txt, w, size) => { let s = size; doc.setFontSize(s); while (s > 5 && doc.getTextWidth(txt) > w) { s -= 0.5; doc.setFontSize(s); } };
+
+    // header: tempo word (left) · title (centre) · author (right), then key / time / tempo
+    let y = 15;
+    const side = 52;
+    doc.setFont('helvetica', 'italic'); doc.setTextColor(60);
+    if (sh.mood.trim()) { fit(sh.mood.trim(), side, 10.5); doc.text(sh.mood.trim(), X0, y); }
+    doc.setFont('helvetica', 'normal');
+    if (sh.author.trim()) { fit(sh.author.trim(), side, 10); doc.text(sh.author.trim(), PW - X0, y, { align: 'right' }); }
+    doc.setTextColor(0); doc.setFont('helvetica', 'bold');
+    fit(sh.title || 'Hira', USE - 2 * side - 4, 16); doc.text(sh.title || 'Hira', PW / 2, y, { align: 'center' });
+    y += 6;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(90);
+    doc.text(`Dô dia ${sh.key}  ·  ${sh.ts}  ·  Tempo ${sh.tempo}`, PW / 2, y, { align: 'center' });
+    doc.setTextColor(0); y += 8;
+
+    for (let s = 0; s < n; s += per) {
+      const ms = sh.measures.slice(s, s + per);
+      let rows = ROWS.filter(r => r.v ? ms.some(m => !isEmpty(m[r.v])) : ms.some(m => !isEmpty(m[r.l])));
+      if (!rows.some(r => r.v)) rows = [{ v: 'S' }].concat(rows);
+      const rh = r => r.v ? 6.2 : 5;
+      const h = 4 + rows.reduce((a, r) => a + rh(r), 0);
+      if (y + h > PH - 14) { doc.addPage(); y = 15; }
+      const top = y + 4, xm = i => X0 + i * measW;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(120);
+      ms.forEach((_, j) => doc.text(String(s + j + 1), xm(j) + 1, y + 2.8));
+      doc.setTextColor(0);
+      let ry = top;
+      rows.forEach(r => {
+        const H = rh(r), mid = ry + H * 0.68;
+        if (r.v) {
+          ms.forEach((m, j) => {
+            if (isEmpty(m[r.v])) return;
+            m[r.v].forEach((b, bi) => {
+              const bx = xm(j) + bi * beatW;
+              if (bi) { doc.setFont('courier', 'bold'); doc.setFontSize(10); doc.setTextColor(140); doc.text(T.seps[bi - 1], bx, mid, { align: 'center' }); doc.setTextColor(0); }
+              doc.setFont('courier', 'normal'); fit(b || '-', beatW - 2, 10.5); doc.text(b || '-', bx + beatW / 2, mid, { align: 'center' });
+            });
+          });
+        } else {
+          doc.setTextColor(40); doc.setFont('helvetica', 'italic');
+          ms.forEach((m, j) => {
+            const arr = m[r.l];
+            arr.forEach((raw, bi) => {
+              const t = raw.trim(); if (!t) return;
+              const bx = xm(j) + bi * beatW;
+              let free = 1; while (bi + free < nb && !arr[bi + free].trim()) free++;   // empty beats after it give room
+              doc.setFontSize(8.5);
+              if (doc.getTextWidth(t) <= beatW - 1) doc.text(t, bx + beatW / 2, mid, { align: 'center' });
+              else { fit(t, free * beatW - 1, 8.5); doc.text(t, bx + 0.6, mid); }
+            });
+          });
+          doc.setTextColor(0);
+        }
+        ry += H;
+      });
+      doc.setDrawColor(30); doc.setLineWidth(0.35);
+      for (let j = 0; j <= ms.length; j++) doc.line(xm(j), top, xm(j), ry);
+      doc.setDrawColor(215); doc.setLineWidth(0.15); doc.line(X0, ry + 1.2, xm(ms.length), ry + 1.2);
+      y = ry + 4;
+    }
+    // page numbers
+    const np = doc.getNumberOfPages();
+    for (let p = 1; p <= np; p++) {
+      doc.setPage(p); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(130);
+      doc.text(`${sh.title || ''}  —  ${p}/${np}`, PW / 2, PH - 8, { align: 'center' });
+    }
+    const name = (sh.title || 'hira').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') + '.pdf';
+    const file = new File([doc.output('blob')], name, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+      navigator.share({ files: [file], title: sh.title }).catch(() => doc.save(name));
+    } else doc.save(name);
+  }
+
+  // ---------- keypad (for phones): acts on the beat box that has the focus ----------
+  const kpOn = () => { const v = SF.store.get('takelakaKeypad', null); return v == null ? !!(window.matchMedia && matchMedia('(pointer: coarse)').matches) : !!v; };
+  let cur = null, fresh = true;            // cur = {r, m, b} of the selected beat box
+  const KP = [
+    ['d', 'r', 'm', 'f', 's', 'l', 't', '⌫'],
+    ["'", ',', '.', '.,', '–', '∅', '◀', '▶'],
+    ['di', 'ri', 'fi', 'si', 'te', '▲', '▼']
+  ];
+  const curInp = () => cur && U.$(`.kbt[data-r="${cur.r}"][data-m="${cur.m}"][data-b="${cur.b}"]`, el);
+  function setV(v) { const i = curInp(); if (!i) return; i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }
+  function goTo(r, m, b) {
+    const n = nB(); if (b >= n) { m++; b = 0; } if (b < 0) { m--; b = n - 1; }
+    if (m < 0) return;
+    if (m >= sh.measures.length) { sh.measures.push(blank(n)); score(); save(); }
+    cur = { r, m, b }; fresh = true;
+    const i = curInp(); if (i) { i.focus({ preventScroll: true }); i.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  }
+  function preview() {
+    const i = curInp(); if (!i) return;
+    const notes = parseBeat(i.value).ev.filter(e => e.k === 'note'); if (!notes.length) return;
+    A.ensure();
+    A.note(M.doMidi(sh.key) + 12 * sh.voices[cur.r].oct + notes[notes.length - 1].semi, A.now() + 0.01, 0.35);
+  }
+  function kpPress(k) {
+    if (!curInp()) goTo('S', 0, 0);
+    if (!curInp()) return;
+    const c = curInp().value, ri = VOICES.findIndex(v => v.id === cur.r);
+    const putNote = tok => {
+      if (fresh || c === '') setV(tok);
+      else if (/\.,?$/.test(c)) setV(c + tok);
+      else { goTo(cur.r, cur.m, cur.b + 1); setV(tok); }
+      fresh = false; if (tok !== '-') preview();
+    };
+    switch (k) {
+      case "'": case ',': if (/[a-z',]$/i.test(c)) { setV(c + k); fresh = false; preview(); } break;
+      case '.': case '.,': setV((fresh && !c ? '' : c) + k); fresh = false; break;
+      case '–': putNote('-'); break;
+      case '∅': setV('x'); goTo(cur.r, cur.m, cur.b + 1); break;
+      case '⌫':
+        if (c && !fresh) { const mm = c.match(/^(.*?)(\.,|[a-z]{1,2}[',]*|.)$/i); setV(mm ? mm[1] : ''); }
+        else if (c) setV('');
+        else { goTo(cur.r, cur.m, cur.b - 1); fresh = false; }
+        break;
+      case '◀': goTo(cur.r, cur.m, cur.b - 1); break;
+      case '▶': goTo(cur.r, cur.m, cur.b + 1); break;
+      case '▲': goTo(VOICES[Math.max(0, ri - 1)].id, cur.m, cur.b); break;
+      case '▼': goTo(VOICES[Math.min(VOICES.length - 1, ri + 1)].id, cur.m, cur.b); break;
+      default: putNote(k);
+    }
+  }
+  function keypadBind() {
+    const kp = U.$('#k-kp', el), on = kpOn();
+    U.$('#k-kpon', el).checked = on;
+    kp.style.display = on ? '' : 'none';
+    kp.innerHTML = KP.map(row => `<div class="kp">${row.map(k => `<button class="${/^[a-z]+$/.test(k) ? 'n' : ''}" data-k="${k}" title="${k === '∅' ? 'silence (x)' : k === '–' ? 'tohizana (-)' : ''}">${k}</button>`).join('')}</div>`).join('');
+    kp.onpointerdown = e => { if (e.target.closest('button')) e.preventDefault(); };   // keep the focus in the beat box
+    kp.onclick = e => { const b = e.target.closest('button'); if (b) kpPress(b.dataset.k); };
+    U.$('#k-kpon', el).onchange = e => { SF.store.set('takelakaKeypad', e.target.checked); keypadBind(); score(); };
+    const sc = U.$('#k-score', el); if (sc._kp) return; sc._kp = true;
+    sc.addEventListener('focusin', e => {
+      const t = e.target; if (!t.classList.contains('kbt')) return;
+      cur = { r: t.dataset.r, m: +t.dataset.m, b: +t.dataset.b }; fresh = true;
+    });
+  }
+
+  function bind() {
+    const $ = s => U.$(s, el);
+    $('#k-sheet').onchange = e => switchSheet(e.target.value);
+    $('#k-new').onclick = () => { const s = newSheet(); s.key = sh.key; data.sheets[s.id] = s; switchSheet(s.id); $('#k-title').focus(); $('#k-title').select(); };
+    $('#k-delsheet').onclick = () => {
+      if (!confirm(`Hofafana tokoa ve ny hira «${sh.title}»?`)) return;
+      stop(); delete data.sheets[sh.id]; data.cur = null; SF.store.set('takelaka', data); load(); page();
+    };
+    $('#k-title').oninput = e => { sh.title = e.target.value; const o = $(`#k-sheet option[value="${sh.id}"]`); if (o) o.textContent = sh.title; const x = $('.ktit b'); if (x) x.textContent = sh.title; save(); };
+    $('#k-mood').oninput = e => { sh.mood = e.target.value; const x = $('.kmood'); if (x) x.textContent = sh.mood; save(); };
+    $('#k-author').oninput = e => { sh.author = e.target.value; const x = $('.kauth'); if (x) x.textContent = sh.author; save(); };
+    $('#k-key').onchange = e => { sh.key = e.target.value; score(); save(); };
+    $('#k-tempo').onchange = e => { sh.tempo = Math.min(240, Math.max(20, +e.target.value || 80)); e.target.value = sh.tempo; save(); };
+    $('#k-ts').onchange = e => {
+      const ts = e.target.value, n = TS[ts].n;
+      const lose = sh.measures.some(m => VOICES.concat(LYR).some(v => m[v.id].slice(n).some(x => x.trim())));
+      if (lose && !confirm(`Misy feo ao amin'ny temps mihoatra ny ${n}. Ho voafafa ireo raha ovaina ho ${ts}. Tohizana ve?`)) { e.target.value = sh.ts; return; }
+      stop(); sh.ts = ts;
+      if (ts === '6/8' && sh.tempo > 90) sh.tempo = 50;
+      $('#k-tempo').value = sh.tempo;
+      sh.measures.forEach(m => VOICES.concat(LYR).forEach(v => { const a = m[v.id].slice(0, n); while (a.length < n) a.push(''); m[v.id] = a; }));
+      tlab(); score(); save();
+    };
+    $('#k-play').onclick = play; $('#k-stop').onclick = stop;
+    $('#k-per').onchange = e => { sh.per = +e.target.value; score(); save(); };
+    $('#k-add').onclick = () => { for (let i = 0; i < 4; i++) sh.measures.push(blank(nB())); score(); save(); };
+
+    const mix = $('#k-mix');
+    mix.oninput = e => {
+      const t = e.target;
+      if (t.dataset.on) sh.voices[t.dataset.on].on = t.checked;
+      if (t.dataset.vol) sh.voices[t.dataset.vol].vol = +t.value;
+      if (t.dataset.oct) sh.voices[t.dataset.oct].oct = +t.value;
+      save();
+    };
+    mix.onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.only) { VOICES.forEach(v => sh.voices[v.id].on = v.id === b.dataset.only); mixer(); save(); play(); }
+      if (b.id === 'k-all') { VOICES.forEach(v => sh.voices[v.id].on = true); mixer(); save(); }
+    };
+
+    const sc = $('#k-score');
+    sc.oninput = e => {
+      const t = e.target;
+      if (t.classList.contains('kbt')) {
+        if (t.value.includes(';')) {          // ";" is a shortcut for ".,"
+          const pos = t.selectionStart, before = t.value.slice(0, pos).split(';').length - 1;
+          t.value = t.value.replace(/;/g, '.,');
+          try { t.setSelectionRange(pos + before, pos + before); } catch (er) { }
+        }
+        sh.measures[+t.dataset.m][t.dataset.r][+t.dataset.b] = t.value.trim(); checkBeat(t); save();
+      }
+      else if (t.dataset.l) { sh.measures[+t.dataset.m][t.dataset.l][+t.dataset.b] = t.value; save(); }
+    };
+    sc.onkeydown = e => {
+      const t = e.target;
+      if (t.classList.contains('kly')) {
+        if (e.key !== 'Tab') return;
+        let m = +t.dataset.m, b = +t.dataset.b + (e.shiftKey ? -1 : 1);
+        const n = nB(); if (b >= n) { m++; b = 0; } if (b < 0) { m--; b = n - 1; }
+        if (m >= sh.measures.length) { sh.measures.push(blank(n)); score(); save(); }
+        const nx = U.$(`.kly[data-l="${t.dataset.l}"][data-m="${m}"][data-b="${b}"]`, el);
+        if (nx) { e.preventDefault(); nx.focus(); nx.select(); }
+        return;
+      }
+      if (!t.classList.contains('kbt')) return;
+      const r = t.dataset.r, m = +t.dataset.m, b = +t.dataset.b;
+      if ([':', '!', '|', ' '].includes(e.key)) { e.preventDefault(); focusBeat(r, m, b + 1); }
+      else if (e.key === 'Backspace' && !t.value && b + m > 0) { e.preventDefault(); focusBeat(r, m, b - 1); }
+      else if (e.key === 'Enter') {
+        e.preventDefault();
+        const i = VOICES.findIndex(v => v.id === r);
+        focusBeat(VOICES[(i + (e.shiftKey ? VOICES.length - 1 : 1)) % VOICES.length].id, m, 0);
+      }
+    };
+    sc.onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.play != null) { $('#k-from').value = +b.dataset.play + 1; play(); }
+      else if (b.dataset.ins != null) { stop(); sh.measures.splice(+b.dataset.ins + 1, 0, blank(nB())); score(); save(); }
+      else if (b.dataset.del != null) {
+        const i = +b.dataset.del, m = sh.measures[i];
+        const has = VOICES.some(v => !isEmpty(m[v.id])) || LYR.some(l => !isEmpty(m[l.id]));
+        if (has && !confirm(`Hofafana ve ny mesure ${i + 1} sy ny feo ao aminy?`)) return;
+        stop(); sh.measures.splice(i, 1); if (!sh.measures.length) sh.measures.push(blank(nB())); score(); save();
+      }
+    };
+
+    $('#k-exp').onclick = () => {
+      const name = (sh.title || 'hira').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') + '.solfa.json';
+      const file = new File([JSON.stringify(Object.assign({ type: 'takelaka' }, sh), null, 1)], name, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file], title: sh.title }).catch(() => { });
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); }
+    };
+    $('#k-imp').onchange = ev => {
+      const f = ev.target.files[0]; if (!f) return;
+      f.text().then(t => {
+        try {
+          const raw = JSON.parse(t);
+          if (!raw.measures) throw new Error();
+          const s = fixSheet(raw); s.id = newSheet().id; data.sheets[s.id] = s; switchSheet(s.id);
+          U.toast(`Voaray: mesure ${s.measures.length}`);
+        } catch (e) { U.toast('Tsy rakitra hira mety io'); }
+      });
+    };
+    $('#k-txt').onclick = () => {
+      U.modal(`<h3>📋 Solfa ho soratra</h3><textarea id="k-ta" style="height:260px" spellcheck="false"></textarea>
+        <div class="row" style="margin-top:8px"><button class="pri" id="k-cp">Adikao</button><button onclick="SF.ui.closeModal()">Hidio</button></div>`, m => {
+        U.$('#k-ta', m).value = solfaText();
+        U.$('#k-cp', m).onclick = () => {
+          const ta = U.$('#k-ta', m);
+          (navigator.clipboard ? navigator.clipboard.writeText(ta.value) : Promise.reject()).then(() => U.toast('Voadika'))
+            .catch(() => { ta.select(); document.execCommand('copy'); U.toast('Voadika'); });
+        };
+      });
+    };
+    $('#k-pdf').onclick = () => { stop(); exportPdf(); };
+    $('#k-print').onclick = () => { stop(); el.classList.add('printme'); setTimeout(() => { window.print(); el.classList.remove('printme'); }, 150); };
+    $('#k-clr').onclick = () => {
+      if (!confirm('Hofafana ve ny feo sy tononkira rehetra ato amin\'ity hira ity?')) return;
+      stop(); sh.measures = Array.from({ length: 8 }, () => blank(nB())); score(); save();
+    };
+    $('#k-ex').onclick = () => {
+      U.modal(`<h3>🎵 Ohatra</h3><div class="row" style="flex-direction:column;align-items:stretch">
+        <button id="x-ffpm">FFPM 1 (feo 4 + tononkira)</button>
+        <button id="x-fj">Frère Jacques (canon)</button>
+        <button id="x-solo">Ohatra fohy: Solo + amboarampeo</button>
+        <button onclick="SF.ui.closeModal()">Hidio</button></div>`, m => {
+        const add = s => { s.id = newSheet().id; data.sheets[s.id] = s; U.closeModal(); switchSheet(s.id); };
+        U.$('#x-ffpm', m).onclick = () => {
+          const F = SF.lessons.FFPM1, song = M.newSong({ title: F.title, key: F.key, beats: F.beats, measures: 19, nVoices: 4 });
+          song.tempo = F.tempo;
+          ['S', 'A', 'T', 'B'].forEach((v, vi) => { song.voices[vi].cells = M.parseLine(F[v], F.beats).cells; });
+          song.lyrics = F.lyrics.slice();
+          add(songToSheet(song));
+        };
+        U.$('#x-fj', m).onclick = () => {
+          const mel = M.parseLine('d : r : m : d | d : r : m : d | m : f : s : - | m : f : s : - | s.l : s.f : m : d | s.l : s.f : m : d | d : s, : d : - | d : s, : d : -', 4).cells;
+          const song = M.newSong({ title: 'Frère Jacques (canon)', key: 'F', beats: 4, measures: 14, nVoices: 4 });
+          song.tempo = 96;
+          song.voices.forEach((v, vi) => mel.forEach((c, i) => { v.cells[vi * 8 + i] = c; }));
+          add(songToSheet(song));
+        };
+        U.$('#x-solo', m).onclick = () => add(fixSheet({
+          title: 'Ohatra (tsy hira tena izy)', author: 'T&F Anarana', mood: 'Milantolanto', key: 'D', tempo: 84, ts: '4/4', per: 2, measures: [
+            { Solo: 'd:r:m:f', lys: ['Do', 're', 'mi', 'fa'] }, { Solo: 's:-.,l:s.f:m', lys: ['sol', 'la', 'sol fa', 'mi'] }, { Solo: 'r:::', lys: ['re'] }, {},
+            { S: 'm:f:s:', A: 'd:r:m:', T: "s:l:d':", B: 'd:r:d:', ly1: ['Mi', 'hi', 'ra'] },
+            { S: 'l:s:f:m', A: 'f:m:r:d', T: "d':d':t:d'", B: 'f:d:s,:l,', ly1: ['i', 'si', 'ka', 're'] },
+            { S: 'r::m.f:s', A: 't,::d:r', T: 's::s:s', B: 's,::d:t,', ly1: ['he', '', 'tra mi', 'a'] },
+            { S: "d':::", A: 'm:::', T: 's:::', B: 'd:::', ly1: ['ra'] }]
+        }));
+      });
+    };
+    keypadBind();
+  }
+})(window.SF);

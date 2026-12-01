@@ -3,7 +3,7 @@ const VERSION = 'solfa-v3';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './js/config.js', './js/auth.js', './js/music.js', './js/audio.js', './js/pitch.js', './js/staff.js', './js/lessons.js',
-  './js/app.js', './js/practice.js', './js/editor.js', './js/transcribe.js',
+  './js/app.js', './js/practice.js', './js/transcribe.js', './js/takelaka.js', './js/vendor/jspdf.umd.min.js',
   './icons/icon-192.png', './icons/icon-512.png'
 ];
 

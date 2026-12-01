@@ -248,7 +248,7 @@ window.SF = window.SF || {};
       id: 'c11', title: '11. Hira fohy',
       text: `<p>Hira miaraka amin'ny métronome. Henoy aloha ny clef, ataovy ny mesure iray isaina, dia hirao.</p>
         <p>Ao amin'ny lesona <b>Harmonie</b> no ahitana ny feo efatra amin'ny FFPM 1.
-        Raha te hanampy hira avy amin'ny FFPM ianao, soraty ao amin'ny «Hira» (azo apetaka ho texte ny andalana solfa).</p>`,
+        Raha te hanampy hira avy amin'ny FFPM ianao, soraty ao amin'ny «Fanoratana solfa».</p>`,
       pool: SCALE, gen: [],
       ex: [
         R(FFPM1.S, 2, FFPM1.tempo, 'F', { title: 'FFPM 1 — Soprano', lyrics: FFPM1.lyrics }),

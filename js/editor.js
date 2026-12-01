@@ -375,6 +375,7 @@ window.SF = window.SF || {};
         ${navigator.share ? '<button id="m-share">📤 Zarao (WhatsApp, sns.)</button>' : ''}
         <button id="m-print">🖨 Atontay / PDF</button>
         <button id="m-dup">⧉ Adikao ho hira vaovao</button>
+        <button id="m-tak">🎹 Alefaso any amin'ny Takelaka</button>
         <button id="m-clear">🧹 Fafao ny feo voafidy (${song.voices[sel.r] ? song.voices[sel.r].label : 'Tononkira'})</button>
         <button onclick="SF.ui.closeModal()">Hidio</button>
       </div>`, sh => {
@@ -404,6 +405,7 @@ window.SF = window.SF || {};
         st = SF.staff.render(U.$('#e-staff', el), { beats: song.beats, rows: rows(), measuresPerLine: song.beats <= 3 ? 6 : 4 });
         setTimeout(() => { window.print(); el.classList.remove('printme'); t.style.display = 'none'; sel = prev; draw(); }, 200);
       };
+      U.$('#m-tak', sh).onclick = () => { stopPlay(); save(); U.closeModal(); if (SF.takelaka) SF.takelaka.fromSong(JSON.parse(JSON.stringify(song))); };
       U.$('#m-dup', sh).onclick = () => {
         const s = JSON.parse(JSON.stringify(song)); s.id = 'h' + Date.now().toString(36); s.title += ' (kopia)';
         const all = songs(); all[s.id] = s; SF.store.set('songs', all); U.closeModal(); setTimeout(() => U.go('hira', s.id), 80);

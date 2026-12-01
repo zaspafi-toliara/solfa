@@ -135,3 +135,47 @@ body.locked { overflow: hidden; }
   body { background: #fff; padding: 0; } .card { border: 0; }
   .view { display: none !important; } .view.printme { display: block !important; }
 }
+
+/* ---------- takelaka (sol-fa sheet by beat boxes + player) ---------- */
+body.wide main { max-width: 1400px; }
+#v-takelaka .printonly { display: none; }
+.kbar { position: sticky; top: 52px; z-index: 9; }
+.kmix { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 0 0 12px; }
+.kvc { background: #fff; border: 1px solid var(--line); border-left: 5px solid var(--c); border-radius: 10px; padding: 8px 10px;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
+.kvc .ksub { width: 100%; font-size: 13px; color: var(--muted); flex-wrap: nowrap; }
+.kvc input[type=range] { flex: 1; accent-color: var(--c); }
+.kvc select { min-height: 32px; padding: 3px; font-size: 14px; }
+.khelp { padding-left: 20px; margin: 8px 0 0; font-size: 14px; } .khelp li { margin: 4px 0; }
+.ksys { display: grid; background: #fff; border: 1px solid var(--line); border-radius: var(--r); margin: 0 0 12px; overflow-x: auto; }
+.klab { font-size: 12px; font-weight: 700; padding: 0 6px; display: flex; align-items: center; position: sticky; left: 0; z-index: 1;
+  background: #fff; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.kmh { display: flex; align-items: center; gap: 2px; padding: 3px 4px; border-left: 2px solid var(--ink); border-bottom: 1px solid var(--line); }
+.kmh .knum { font: 700 13px var(--mono); border-color: transparent; background: transparent; min-height: 28px; }
+.kmh .kx { border-color: transparent; background: transparent; min-height: 28px; padding: 2px 8px; color: var(--muted); }
+.kmc { display: flex; align-items: stretch; border-left: 2px solid var(--ink); border-bottom: 1px solid var(--line); }
+.ksep { font: 700 15px var(--mono); color: var(--muted); display: flex; align-items: center; padding: 0 1px; user-select: none; }
+.kbt { flex: 1; width: 0; border: 0; border-radius: 4px; background: transparent; font: 16px/1.2 var(--mono); padding: 8px 2px;
+  text-align: center; min-height: 38px; }
+.kbt::placeholder { color: #cfcac0; }
+.kbt:focus { outline: 2px solid var(--pri2); background: #eef3fb; }
+.kbt.kbad { background: #fbe5e2; color: var(--bad); }
+.klyr { display: flex; border-left: 2px solid var(--ink); border-bottom: 1px solid var(--line); }
+.kly { flex: 1; width: 0; border: 0; border-radius: 4px; background: transparent; font: italic 14px system-ui; color: #444;
+  padding: 8px 2px; min-height: 34px; text-align: center; }
+.kly + .kly { border-left: 1px dotted var(--line); }
+.kly:focus { outline: 2px solid var(--pri2); background: #eef3fb; }
+.khead { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: end; margin: 0 0 10px; }
+.khead .kmood { font-style: italic; color: #444; }
+.khead .ktit { text-align: center; } .khead .ktit b { display: block; font-size: 18px; } .khead .ktit small { color: var(--muted); }
+.khead .kauth { text-align: right; color: #444; }
+.kplay { background: var(--hl); }
+.kbt.know { background: #ffd75e; }
+@media print {
+  .ksys { border: 0; overflow: visible; break-inside: avoid; }
+  .kbt::placeholder { color: transparent; }
+}
+.klab.ksolo { color: #8e44ad; font-weight: 600; font-size: 11px; line-height: 1.1; }
+.klyr.ksolo { background: #faf5fc; } .klyr.ksolo .kly { color: #6c3483; }
+#k-kp .kp + .kp { margin-top: 5px; }
+#k-kp .kp button { padding: 4px 2px; }

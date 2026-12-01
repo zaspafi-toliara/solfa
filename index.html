@@ -21,8 +21,8 @@
 
   <main>
     <section class="view" id="v-lesona"></section>
-    <section class="view" id="v-hira"></section>
     <section class="view" id="v-hiraho"></section>
+    <section class="view" id="v-takelaka"></section>
     <section class="view" id="v-tuner"></section>
     <section class="view" id="v-ex"></section>
     <section class="view" id="v-help">
@@ -36,6 +36,7 @@
           <tr><td><code>:</code></td><td>temps</td></tr>
           <tr><td><code>d.r</code></td><td>demi-temps (ti-ki)</td></tr>
           <tr><td><code>d.,r</code></td><td>d = ¾ temps, r = ¼ temps</td></tr>
+          <tr><td><code>-.fm</code></td><td>(Fanoratana) tohizana ½, dia f sy m ¼ avy</td></tr>
           <tr><td><code>-</code></td><td>tohizana ny feo teo aloha</td></tr>
           <tr><td>(banga)</td><td>silence</td></tr>
           <tr><td><code>fi si ri di</code></td><td>dièse: miakatra demi-ton</td></tr>
@@ -44,8 +45,8 @@
         </table>
         <h3 style="margin-top:12px">Ireo pejy</h3>
         <p>📚 <b>Lesona</b>: lesona 11 misesy, fanazarana maro isaky ny lesona, ary <b>fanazarana fanampiny</b> tsy misy farany.<br>
-          🎼 <b>Hira</b>: soraty hira vaovao (S A T B + tononkira), alefaso, hirao ny anjaranao.<br>
-          🎙 <b>Hirao</b>: hirao ny feo iray dia soratan'ny app ho solfa.<br>
+          🎙 <b>Hirao</b>: hirao ny feo iray dia soratan'ny app ho solfa, ary azo alefa any amin'ny «Fanoratana solfa».<br>
+          ✍️ <b>Fanoratana solfa</b>: soraty isaky ny temps ny Solo + S A T B sy ny tononkira (efa voasoratra ny <code>:</code>), alefaso ny feo tsirairay na daholo, avoahy ho PDF.<br>
           🎯 (ambony): fanamarinana feo — asehony izay feo hiranao.</p>
         <h3>Toro-hevitra</h3>
         <ul>
@@ -63,7 +64,7 @@
 
   <nav class="bottom">
     <a href="#" data-v="lesona"><span>📚</span>Lesona</a>
-    <a href="#" data-v="hira"><span>🎼</span>Hira</a>
+    <a href="#" data-v="takelaka"><span>✍️</span>Fanoratana</a>
     <a href="#" data-v="hiraho"><span>🎙</span>Hirao</a>
   </nav>
 
@@ -80,7 +81,7 @@
   <script src="js/auth.js"></script>
   <script src="js/app.js"></script>
   <script src="js/practice.js"></script>
-  <script src="js/editor.js"></script>
   <script src="js/transcribe.js"></script>
+  <script src="js/takelaka.js"></script>
 </body>
 </html>
