@@ -178,6 +178,9 @@ window.SF = window.SF || {};
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (hadSW) toast('Nohavaozina ny app. Hidio dia sokafy indray raha hampiasa ny kinova vaovao.', 5000);
       });
+      navigator.serviceWorker.addEventListener('message', ev => {
+        if (ev.data && ev.data.type === 'updated') toast('Misy fanavaozana ny app: hidio dia sokafy indray.', 6000);
+      });
       // ask the phone not to delete the saved app and songs when space is low
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
     }

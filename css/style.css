@@ -196,3 +196,8 @@ input[type=search] { font: inherit; padding: 8px; border: 1px solid var(--line);
 #k-kp .kphint { font-size: 12px; color: var(--muted); padding: 0 4px 6px; line-height: 1.3; }
 @media (max-width: 700px) { .kbar { position: static; } }
 #k-kp .kjoin { color: var(--pri); margin-left: 2px; }
+/* two commas in sol-fa: the time comma of «.,» is the big one (heavy Spectral), the low-octave comma «‚» is clearly smaller
+   (light Spectral at 65 %). Each font only covers its own character, so letters keep the monospace font. */
+@font-face { font-family: 'SfOct'; src: url(fonts/spectral-latin-400-normal.woff2) format('woff2'); unicode-range: U+201A; size-adjust: 65%; font-display: swap; }
+@font-face { font-family: 'SfTime'; src: url(fonts/spectral-latin-800-normal.woff2) format('woff2'); unicode-range: U+002C; size-adjust: 125%; font-display: swap; }
+.kbt, #k-kp button, #k-kp .kpcur code, .ksf { font-family: 'SfOct', 'SfTime', var(--mono); }

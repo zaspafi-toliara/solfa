@@ -15,9 +15,13 @@ window.SF = window.SF || {};
     { id: 'T', name: 'Ténor', oct: -1, col: '#1e8449' },
     { id: 'B', name: 'Basse', oct: -1, col: '#2471a3' }
   ];
-  const LYR = [{ id: 'lys', name: 'Tonon. solo' }, { id: 'ly1', name: 'Tonon. 1' }, { id: 'ly2', name: 'Tonon. 2' }];
+  const LYR = [{ id: 'lys', name: 'Solo 1' }, { id: 'lys2', name: 'Solo 2' }, { id: 'lys3', name: 'Solo 3' },
+    { id: 'ly1', name: 'Tonon. 1' }, { id: 'ly2', name: 'Tonon. 2' }, { id: 'ly3', name: 'Tonon. 3' }];
+  const SOLO_L = ['lys', 'lys2', 'lys3'], CHOIR_L = ['ly1', 'ly2', 'ly3'];
   // order of the lines in each system: solo lyrics right under the Solo line, choir lyrics under the Basse
-  const ROWS = [{ v: 'Solo' }, { l: 'lys' }, { v: 'S' }, { v: 'A' }, { v: 'T' }, { v: 'B' }, { l: 'ly1' }, { l: 'ly2' }];
+  // every possible line; the editor shows as many verse lines as chosen (nSolo / nChoir), the reader and the PDF the ones with text
+  const ROWS_ALL = [{ v: 'Solo' }, ...SOLO_L.map(l => ({ l })), { v: 'S' }, { v: 'A' }, { v: 'T' }, { v: 'B' }, ...CHOIR_L.map(l => ({ l }))];
+  const rowsEdit = () => ROWS_ALL.filter(r => !r.l || (SOLO_L.includes(r.l) ? SOLO_L.indexOf(r.l) < sh.nSolo : CHOIR_L.indexOf(r.l) < sh.nChoir));
   const VBY = Object.fromEntries(VOICES.map(v => [v.id, v])), LBY = Object.fromEntries(LYR.map(l => [l.id, l]));
   const TS = {
     '2/4': { n: 2, seps: [':'], unit: 1 },
@@ -27,7 +31,7 @@ window.SF = window.SF || {};
     '6/8': { n: 6, seps: [':', ':', '¦', ':', ':'], unit: 1 / 3 }
   };
   // measure marks: m.mk = { rs, re, sg, fine, dc, ds, end: true/false, nu: nuance, tx: free text }
-  const MKS = [['rs', '‖:', 'Fanombohana reprise'], ['re', ':‖', "Fiafaran'ny reprise"], ['sg', '§', 'Segno'], ['fine', 'Fine', 'Fine'],
+  const MKS = [['rs', '‖:', 'Fanombohana reprise'], ['re', ':‖', "Fiafaran'ny reprise"], ['sg', '§', "Segno eo am-piandohan'ny mesure"], ['sge', '§ →', "Segno eo amin'ny faran'ny mesure"], ['fine', 'Fine', 'Fine'],
     ['dc', 'D.C.', 'D.C. al Fine'], ['ds', 'D.S.', 'D.S. al Fine'], ['end', '‖', 'Farany (double barre)']];
   const NUANCES = ['pp', 'p', 'mp', 'mf', 'f', 'ff', 'cresc.', 'dim.', 'rit.', 'a tempo'];
   const NVOL = { pp: 0.35, p: 0.5, mp: 0.7, mf: 0.85, f: 1, ff: 1.2 };
@@ -47,7 +51,7 @@ window.SF = window.SF || {};
   const blank = n => { const m = { mk: {} }; VOICES.forEach(v => m[v.id] = Array(n).fill('')); LYR.forEach(l => m[l.id] = Array(n).fill('')); return m; };
   const newSheet = title => ({
     id: 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-    title: title || 'Hira vaovao', author: '', mood: '', key: 'D', tempo: 80, ts: '4/4', per: 2,
+    title: title || 'Hira vaovao', author: '', mood: '', key: 'D', tempo: 80, ts: '4/4', per: 2, nSolo: 1, nChoir: 2,
     voices: Object.fromEntries(VOICES.map(v => [v.id, { on: true, vol: 0.8, oct: v.oct }])),
     measures: Array.from({ length: 8 }, () => blank(4)), updated: Date.now()
   });
@@ -63,7 +67,7 @@ window.SF = window.SF || {};
         let x = m[v.id];
         if (typeof x === 'string') x = x.trim() ? x.split(/[:!|¦]/).map(t => t.trim()) : [];
         if (!Array.isArray(x)) x = [];
-        o[v.id] = Array.from({ length: n }, (_, i) => String(x[i] == null ? '' : x[i]).trim());
+        o[v.id] = Array.from({ length: n }, (_, i) => normOct(String(x[i] == null ? '' : x[i]).trim()));
       });
       LYR.forEach(l => {
         let x = m[l.id];
@@ -76,6 +80,9 @@ window.SF = window.SF || {};
     });
     if (!s.measures.length) s.measures = [blank(n)];
     s.author = String(s.author || ''); s.mood = String(s.mood || '');
+    const used = ids => ids.reduce((k, id, i) => s.measures.some(m => !isEmpty(m[id])) ? i + 1 : k, 0);
+    s.nSolo = Math.min(3, Math.max(+s.nSolo || 1, used(SOLO_L)));
+    s.nChoir = Math.min(3, Math.max(+s.nChoir || 2, used(CHOIR_L)));
     return s;
   }
   function load() {
@@ -103,18 +110,24 @@ window.SF = window.SF || {};
     for (let i = 0; i < s.length; i++) {
       const c = s[i];
       if (c === '-' || c === '–') { out.push({ k: 'hold' }); continue; }
+      if (c === ' ') continue;
       if (c === 'x' || c === '*') { out.push({ k: 'rest' }); continue; }
       if ('drmfslt'.includes(c)) {
         let name = c; const n = s[i + 1];
         if (n && 'aeio'.includes(n) && SEMI[c + n] !== undefined) { name = c + n; i++; }
         let oct = 0;
-        while (i + 1 < s.length && "',".includes(s[i + 1])) { oct += s[i + 1] === ',' ? -1 : 1; i++; }
+        while (i + 1 < s.length && "',_‚₁₂¹²".includes(s[i + 1])) { const o = s[i + 1]; oct += o === '₂' ? -2 : o === '²' ? 2 : ",_‚₁".includes(o) ? -1 : 1; i++; }
         out.push({ k: 'note', semi: SEMI[name] + 12 * oct }); continue;
       }
       bad = true;
     }
     return { toks: out, bad };
   }
+  /** canonical low-octave mark: OCT («‚», shown as a heavy Spectral comma). A "," or "_" right after a note becomes OCT;
+   *  the "," of «.,» (time) stays a normal comma (shown in Georgia). Older marks ₁ ₂ are converted too. */
+  const OCT = '‚';
+  const normOct = v => String(v || '').replace(/₂/g, OCT + OCT).replace(/₁/g, OCT)
+    .replace(/([drmfslt](?:[aeio])?‚*)([,_]{1,2})/gi, (a, nt, o) => nt + OCT.repeat(o.length));
   function segments(p) {
     const segs = []; let cur = '', sep = null;
     for (let i = 0; i < p.length; i++) {
@@ -143,7 +156,8 @@ window.SF = window.SF || {};
   /** performance order of the written measures: repeats ‖: :‖, D.C. / D.S. al Fine, final double bar */
   function perfOrder() {
     const N = sh.measures.length, mk = sh.measures.map(m => m.mk || {}), order = [], done = new Set();
-    const segno = Math.max(0, mk.findIndex(m => m.sg));
+    let segno = mk.findIndex(m => m.sg || m.sge);
+    segno = segno < 0 ? 0 : (mk[segno].sg ? segno : Math.min(N - 1, segno + 1));
     let i = 0, jumped = false, rs = 0, guard = 0;
     while (i < N && guard++ < 2000) {
       const m = mk[i];
@@ -249,6 +263,8 @@ window.SF = window.SF || {};
         <div class="row" style="margin-top:8px">
           <label class="f grow">Lohateny<input type="text" id="k-title"></label>
           <label class="f">Dô dia<select id="k-key">${U.keyOptions(sh.key)}</select></label>
+          <label class="f">Andininy solo<select id="k-nsolo">${[1, 2, 3].map(x => `<option${x === sh.nSolo ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
+          <label class="f">Andininy amboarampeo<select id="k-nchoir">${[1, 2, 3].map(x => `<option${x === sh.nChoir ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
           <label class="f">Mesure<select id="k-ts">${Object.keys(TS).map(k => `<option${k === sh.ts ? ' selected' : ''}>${k}</option>`).join('')}</select></label>
           <label class="f"><span id="k-tlab"></span><input type="number" id="k-tempo" min="20" max="240" step="2" style="width:76px"></label>
         </div>
@@ -276,7 +292,7 @@ window.SF = window.SF || {};
       <details class="card noprint"><summary><b>❓ Ahoana ny fanoratana?</b></summary>
         <ul class="khelp">
           <li>Safidio indray mandeha ny <b>mesure</b> (2/4, 3/4, 4/4, 6/4, 6/8). Efa misy toerana iray isaky ny temps, ary efa voasoratra ny <code>:</code> sy <code>¦</code>. Ny feo ihany no soratanao.</li>
-          <li>Feo: <code>d r m f s l t</code> · ambony <code>d'</code> · ambany <code>s,</code> · dièse <code>di ri fi si li</code> · bémol <code>ra ma lo ta</code> (na <code>te</code>). Azo soratana koa <code>fe</code> = fi, <code>se</code> = si, <code>le</code> = li.</li>
+          <li>Feo: <code>d r m f s l t</code> · ambony <code>d'</code> · ambany <code class="ksf">s‚</code> (faingo kely; soraty <code>s,</code> na <code>s_</code> dia lasa io ho azy; <code class="ksf">s‚‚</code> = octave roa ambany). Ny faingo amin'ny <code class="ksf">.,</code> (fotoana) dia lehibe kokoa. · dièse <code>di ri fi si li</code> · bémol <code>ra ma lo ta</code> (na <code>te</code>). Azo soratana koa <code>fe</code> = fi, <code>se</code> = si, <code>le</code> = li.</li>
           <li>Toerana banga = <code>-</code> (tohizana ny feo teo aloha). <code>x</code> = silence. Mesure banga tanteraka amin'ny feo iray = mangina io feo io (ohatra: ny amboarampeo mandritra ny solo).</li>
           <li><code>d.r</code> = demi-temps · <code>d.,r</code> = ¾ + ¼ · <code>-.,r</code> = tohizana ¾ dia r · <code>.m</code> = silence ½ dia m · <code>-.fm</code> = tohizana ½ dia f sy m (¼ avy). Raha manoratra <code>;</code> ianao dia lasa <code>.,</code> ho azy.</li>
           <li>Fitendry: <code>Espace</code>, <code>:</code> na <code>!</code> = temps manaraka · <code>Entrée</code> = feo manaraka · <code>⌫</code> amin'ny toerana banga = miverina. Mena ny toerana raha misy litera tsy fantatra.</li>
@@ -338,6 +354,7 @@ window.SF = window.SF || {};
   function endBadges(i) {
     const k = mkOf(i); let h = '';
     if (k.fine) h += '<span class="kbg">Fine</span>';
+    if (k.sge) h += '<span class="kbg">§</span>';
     if (k.dc) h += '<span class="kbg">D.C.</span>';
     if (k.ds) h += '<span class="kbg">D.S.</span>';
     if (k.re) h += '<span class="kbg">:‖</span>';
@@ -369,7 +386,7 @@ window.SF = window.SF || {};
     for (let s = 0; s < n; s += per) {
       h += `<div class="ksys${ro ? ' kro' : ''}" style="grid-template-columns:${ro ? 30 : 64}px repeat(${per},minmax(min-content,1fr));--mw:${mw}px"><div class="klab"></div>`;
       const msys = sh.measures.slice(s, s + per);
-      const rowsHere = ro ? ROWS.filter(r => r.v ? msys.some(m => !isEmpty(m[r.v])) : msys.some(m => !isEmpty(m[r.l]))) : ROWS;
+      const rowsHere = ro ? ROWS_ALL.filter(r => r.v ? msys.some(m => !isEmpty(m[r.v])) : msys.some(m => !isEmpty(m[r.l]))) : rowsEdit();
       for (let i = s; i < s + per; i++) h += i < n ? `<div class="kmh${bars(i)}" data-m="${i}"><button class="small knum" data-play="${i}" title="Alefa avy eto">${i + 1}</button>${badges(i)}<span class="grow"></span>${endBadges(i)}${ro ? '' : `<button class="small kx noprint" data-mk="${i}" title="Marika (nuance, reprise, D.C. …)">🏷</button><button class="small kx noprint" data-ins="${i}" title="Mesure vaovao aorian'ity">+</button><button class="small kx noprint" data-del="${i}" title="Fafao ity mesure ity">×</button>`}</div>` : '<div class="kmh"></div>';
       rowsHere.forEach(row => {
         if (row.v) {
@@ -388,11 +405,12 @@ window.SF = window.SF || {};
           }
         } else {
           const l = LBY[row.l];
-          h += `<div class="klab${l.id === 'lys' ? ' ksolo' : ''}">${ro ? '' : l.name}</div>`;
+          const solo = SOLO_L.includes(l.id);
+          h += `<div class="klab${solo ? ' ksolo' : ''}">${ro ? '' : l.name}</div>`;
           for (let i = s; i < s + per; i++) {
             if (i >= n) { h += '<div class="klyr"></div>'; continue; }
-            if (ro) { h += `<div class="klyr${l.id === 'lys' ? ' ksolo' : ''}${bars(i)}" data-m="${i}">` + sh.measures[i][l.id].map(t => `<span class="kly kro">${U.esc(t)}</span>`).join('') + '</div>'; continue; }
-            h += `<div class="klyr${l.id === 'lys' ? ' ksolo' : ''}${bars(i)}" data-m="${i}">` + sh.measures[i][l.id].map((t, bi) =>
+            if (ro) { h += `<div class="klyr${solo ? ' ksolo' : ''}${bars(i)}" data-m="${i}">` + sh.measures[i][l.id].map(t => `<span class="kly kro">${U.esc(t)}</span>`).join('') + '</div>'; continue; }
+            h += `<div class="klyr${solo ? ' ksolo' : ''}${bars(i)}" data-m="${i}">` + sh.measures[i][l.id].map((t, bi) =>
               `<input class="kly" data-m="${i}" data-l="${l.id}" data-b="${bi}" value="${U.esc(t)}" aria-label="${l.name} mesure ${i + 1} temps ${bi + 1}" autocomplete="off" spellcheck="false">`).join('') + '</div>';
           }
         }
@@ -416,8 +434,8 @@ window.SF = window.SF || {};
       const ms = sh.measures.slice(s, s + per);
       L.push(`Mesure ${s + 1}–${s + ms.length}`);
       if (ms.some(m => Object.keys(m.mk || {}).length)) L.push('Marika'.padEnd(11) + '| ' + ms.map(m => { const k = m.mk || {};
-        return [k.rs && '‖:', k.sg && '§', k.nu, k.tx, k.fine && 'Fine', k.dc && 'D.C.', k.ds && 'D.S.', k.re && ':‖', k.end && '‖'].filter(Boolean).join(' '); }).join(' | ') + ' |');
-      ROWS.forEach(row => {
+        return [k.rs && '‖:', k.sg && '§', k.nu, k.tx, k.fine && 'Fine', k.dc && 'D.C.', k.ds && 'D.S.', k.sge && '§', k.re && ':‖', k.end && '‖'].filter(Boolean).join(' '); }).join(' | ') + ' |');
+      ROWS_ALL.forEach(row => {
         if (row.v) {
           if (ms.every(m => isEmpty(m[row.v]))) return;
           L.push(row.v.padEnd(11) + '| ' + ms.map(m => isEmpty(m[row.v]) ? '' : m[row.v].map((b, i) => (i ? ` ${T.seps[i - 1]} ` : '') + (b || '-')).join('')).join(' | ') + ' |');
@@ -503,17 +521,43 @@ window.SF = window.SF || {};
     U.toast('Amboarina ny PDF…', 1500);
     const T = TS[sh.ts], nb = T.n, n = sh.measures.length;
     const doc = new JsPDF({ unit: 'mm', format: 'a4' });
-    const PW = 210, PH = 297, X0 = 14, USE = PW - 2 * X0;
-    // width of one beat from the longest box (notes and lyrics), then as many measures per line as fit
-    doc.setFont('courier', 'normal'); doc.setFontSize(10);
-    let maxW = doc.getTextWidth('-');
-    sh.measures.forEach(m => VOICES.forEach(v => m[v.id].forEach(b => { maxW = Math.max(maxW, doc.getTextWidth(b)); })));
-    doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5);
-    let lyW = 0;
-    sh.measures.forEach(m => LYR.forEach(l => m[l.id].forEach(t => { lyW = Math.max(lyW, doc.getTextWidth(t.trim())); })));
-    const beatW = Math.max(9.5, maxW + 5.5, Math.min(lyW + 1.5, 16)), measW = beatW * nb;
-    const per = Math.max(1, Math.min(8, Math.floor(USE / measW)));
+    const PW = 210, PH = 297, X0 = 14, USE = PW - 2 * X0, NOTE = 10.5, MAXPER = 5;
     const fit = (txt, w, size) => { let s = size; doc.setFontSize(s); while (s > 5 && doc.getTextWidth(txt) > w) { s -= 0.5; doc.setFontSize(s); } };
+    // sol-fa text with octave marks as small figures: s₁ → s + low «1», d¹ → d + high «1»
+    const runs = t => { const out = []; for (const ch of t) { const lo = '₁₂'.indexOf(ch), hi = '¹²'.indexOf(ch);
+      if (ch === OCT) out.push({ t: ',', sub: 2 });                 // octave comma: small
+      else if (ch === ',') out.push({ t: ',', sub: 3 });            // time comma of «.,»: big
+      else if (lo >= 0) out.push({ t: String(lo + 1), sub: 1 }); else if (ch === '²' || ch === '¹') out.push({ t: ch === '²' ? '2' : '1', sub: -1 });
+      else if (out.length && !out[out.length - 1].sub) out[out.length - 1].t += ch; else out.push({ t: ch, sub: 0 }); } return out; };
+    const runFont = (r, size) => {   // octave comma: Times, small · time comma: Times bold, big · figures: small · notes: Courier
+      if (r.sub === 2) { doc.setFont('times', 'normal'); doc.setFontSize(size * 0.8); }
+      else if (r.sub === 3) { doc.setFont('times', 'bold'); doc.setFontSize(size * 1.35); }
+      else { doc.setFont('courier', 'normal'); doc.setFontSize(r.sub ? size * 0.62 : size); }
+    };
+    const solW = (t, size) => runs(t).reduce((w, r) => { runFont(r, size); return w + doc.getTextWidth(r.t) * (r.sub >= 2 ? 0.9 : 1); }, 0);
+    function drawSol(t, cx, yy, maxW) {
+      let size = NOTE; while (size > 6 && solW(t, size) > maxW) size -= 0.5;
+      let x = cx - solW(t, size) / 2;
+      runs(t).forEach(r => { runFont(r, size); doc.text(r.t, x, yy + (r.sub === 1 ? 1.1 : r.sub === -1 ? -1.9 : 0)); x += doc.getTextWidth(r.t) * (r.sub >= 2 ? 0.9 : 1); });
+      doc.setFont('courier', 'normal');
+    }
+    // width each beat needs (notes; lyrics may borrow room from empty beats after them)
+    doc.setFont('courier', 'normal');
+    const need = sh.measures.map(m => Array.from({ length: nb }, (_, bi) => {
+      let w = 0;
+      VOICES.forEach(v => { if (!isEmpty(m[v.id])) w = Math.max(w, solW(m[v.id][bi] || '-', NOTE)); });
+      doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5);
+      LYR.forEach(l => { const t = m[l.id][bi].trim(); if (t) w = Math.max(w, Math.min(doc.getTextWidth(t) - 2, 14)); });
+      doc.setFont('courier', 'normal');
+      return Math.max(6.5, w + 4.6);
+    }));
+    // lines of 4–5 measures (fewer only when they would not fit), stretched to the page width
+    const lines = [];
+    for (let i = 0; i < n;) {
+      let j = i, tot = 0;
+      while (j < n && j - i < MAXPER) { const w = need[j].reduce((a, b) => a + b, 0); if (j > i && tot + w > USE) break; tot += w; j++; }
+      lines.push([i, j, tot]); i = j;
+    }
 
     // header: tempo word (left) · title (centre) · author (right), then key / time / tempo
     let y = 15;
@@ -529,39 +573,48 @@ window.SF = window.SF || {};
     doc.text(`Dô dia ${sh.key}  ·  ${sh.ts}  ·  Tempo ${sh.tempo}`, PW / 2, y, { align: 'center' });
     doc.setTextColor(0); y += 8;
 
-    for (let s = 0; s < n; s += per) {
-      const ms = sh.measures.slice(s, s + per);
-      let rows = ROWS.filter(r => r.v ? ms.some(m => !isEmpty(m[r.v])) : ms.some(m => !isEmpty(m[r.l])));
+    const fullLine = lines.length > 1 ? Math.max(...lines.slice(0, -1).map(l => l[1] - l[0])) : MAXPER;
+    lines.forEach(([s, e, tot], li) => {
+      const ms = sh.measures.slice(s, e);
+      // stretch to the full width; a short last line keeps the width the other lines give a measure
+      let scale = USE / tot;
+      if (li === lines.length - 1 && li > 0 && (e - s) < fullLine) scale = Math.min(scale, (USE / fullLine) / (tot / (e - s)));
+      const bw = ms.map((_, j) => need[s + j].map(w => w * scale));
+      const xs = [X0]; bw.forEach(r => xs.push(xs[xs.length - 1] + r.reduce((a, b) => a + b, 0)));
+      const xm = j => xs[j], bx0 = (j, bi) => xs[j] + bw[j].slice(0, bi).reduce((a, b) => a + b, 0);
+      let rows = ROWS_ALL.filter(r => r.v ? ms.some(m => !isEmpty(m[r.v])) : ms.some(m => !isEmpty(m[r.l])));
       if (!rows.some(r => r.v)) rows = [{ v: 'S' }].concat(rows);
-      const rh = r => r.v ? 6.2 : 5;
+      const rh = r => r.v ? 6.4 : 5;
       const h = 4 + rows.reduce((a, r) => a + rh(r), 0);
       if (y + h > PH - 14) { doc.addPage(); y = 15; }
-      const top = y + 4, xm = i => X0 + i * measW;
+      const top = y + 4;
       doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(120);
       ms.forEach((_, j) => doc.text(String(s + j + 1), xm(j) + 1, y + 2.8));
       doc.setTextColor(0);
-      // marks above each measure: § nuance text (left), Fine D.C. D.S. (right)
+      // marks above each measure: § nuance text (left), Fine D.C. D.S. § (right)
       ms.forEach((m, j) => {
-        const k = m.mk || {}; let x = xm(j) + 2.2 + doc.getTextWidth(String(s + j + 1));
+        const k = m.mk || {}; doc.setFontSize(7); let x = xm(j) + 2.2 + doc.getTextWidth(String(s + j + 1));
         if (k.sg) { doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text('§', x, y + 3); x += 3; }
         if (k.nu) { doc.setFont('times', 'bolditalic'); doc.setFontSize(10.5); doc.text(k.nu, x, y + 3); x += doc.getTextWidth(k.nu) + 1.5; }
         if (k.tx) { doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.text(k.tx, x, y + 3); }
         const right = [k.fine && 'Fine', k.dc && 'D.C. al Fine', k.ds && 'D.S. al Fine'].filter(Boolean).join('   ');
-        if (right) { doc.setFont('helvetica', 'bolditalic'); doc.setFontSize(8.5); doc.text(right, xm(j + 1) - 1, y + 3, { align: 'right' }); }
+        let xr = xm(j + 1) - 1;
+        if (k.sge) { doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text('§', xr, y + 3, { align: 'right' }); xr -= 3.2; }
+        if (right) { doc.setFont('helvetica', 'bolditalic'); doc.setFontSize(8.5); doc.text(right, xr, y + 3, { align: 'right' }); }
       });
       doc.setFont('helvetica', 'normal');
       const mids = [];
       let ry = top;
       rows.forEach(r => {
         const H = rh(r), mid = ry + H * 0.68;
-        if (r.v) mids.push(ry + H / 2);
         if (r.v) {
+          mids.push(ry + H / 2);
           ms.forEach((m, j) => {
             if (isEmpty(m[r.v])) return;
             m[r.v].forEach((b, bi) => {
-              const bx = xm(j) + bi * beatW;
+              const bx = bx0(j, bi), w = bw[j][bi];
               if (bi) { doc.setFont('courier', 'bold'); doc.setFontSize(10); doc.setTextColor(140); doc.text(T.seps[bi - 1], bx, mid, { align: 'center' }); doc.setTextColor(0); }
-              doc.setFont('courier', 'normal'); fit(b || '-', beatW - 2, 10.5); doc.text(b || '-', bx + beatW / 2, mid, { align: 'center' });
+              doc.setFont('courier', 'normal'); drawSol(b || '-', bx + w / 2, mid, w - 2);
             });
           });
         } else {
@@ -570,11 +623,11 @@ window.SF = window.SF || {};
             const arr = m[r.l];
             arr.forEach((raw, bi) => {
               const t = raw.trim(); if (!t) return;
-              const bx = xm(j) + bi * beatW;
-              let free = 1; while (bi + free < nb && !arr[bi + free].trim()) free++;   // empty beats after it give room
+              const bx = bx0(j, bi), w = bw[j][bi];
+              let room = w; for (let q = bi + 1; q < nb && !arr[q].trim(); q++) room += bw[j][q];   // empty beats after it give room
               doc.setFontSize(8.5);
-              if (doc.getTextWidth(t) <= beatW - 1) doc.text(t, bx + beatW / 2, mid, { align: 'center' });
-              else { fit(t, free * beatW - 1, 8.5); doc.text(t, bx + 0.6, mid); }
+              if (doc.getTextWidth(t) <= w - 1) doc.text(t, bx + w / 2, mid, { align: 'center' });
+              else { fit(t, room - 1, 8.5); doc.text(t, bx + 0.6, mid); }
             });
           });
           doc.setTextColor(0);
@@ -589,7 +642,7 @@ window.SF = window.SF || {};
         const x = xm(j), prev = (ms[j - 1] || {}).mk || {}, nxt = j < ms.length ? (ms[j].mk || {}) : {};
         const endR = prev.re, fin = prev.end, startR = nxt.rs;
         if (!endR && !fin && !startR) { vline(x, 0.35); continue; }
-        vline(x, 1); // thick line
+        vline(x, 1);
         if (endR || fin) vline(x - 0.9, 0.25);
         if (startR) vline(x + 0.9, 0.25);
         if (endR) dots(x - 1.75);
@@ -597,7 +650,7 @@ window.SF = window.SF || {};
       }
       doc.setDrawColor(215); doc.setLineWidth(0.15); doc.line(X0, ry + 1.2, xm(ms.length), ry + 1.2);
       y = ry + 4;
-    }
+    });
     // page numbers
     const np = doc.getNumberOfPages();
     for (let p = 1; p <= np; p++) {
@@ -616,7 +669,7 @@ window.SF = window.SF || {};
   let cur = null, fresh = true, join = false;   // join = next note goes in the same beat, right after the previous one (-.mf)            // cur = {r, m, b} of the selected beat box
   const KP = [
     ['d', 'r', 'm', 'f', 's', 'l', 't', '⌫'],
-    ["'", ',', '.', '.,', '–', '∅', '◀', '▶'],
+    ["'", OCT, '.', '.,', '–', '∅', '◀', '▶'],
     ['di', 'ri', 'fi', 'si', 'te', '+', '▲', '▼']
   ];
   const curInp = () => cur && U.$(`.kbt[data-r="${cur.r}"][data-m="${cur.m}"][data-b="${cur.b}"]`, el);
@@ -654,13 +707,14 @@ window.SF = window.SF || {};
     };
     if (k !== '+' && !/^[a-z]+$/.test(k) && k !== '–') join = false;
     switch (k) {
-      case "'": case ',': if (/[a-z',]$/i.test(c)) { setV(c + k); fresh = false; preview(); } break;
+      case "'": if (/[a-z']$/i.test(c)) { setV(c + k); fresh = false; preview(); } break;
+      case OCT: if (/[a-z]‚?$/i.test(c)) { setV(c + OCT); fresh = false; preview(); } break;
       case '.': case '.,': setV((fresh && !c ? '' : c) + k); fresh = false; break;
       case '–': putNote('-'); break;
-      case '+': if (c && /[a-z',\-]$/i.test(c)) { join = true; fresh = false; } break;
+      case '+': if (c && /[a-z'‚\-]$/i.test(c)) { join = true; fresh = false; } break;
       case '∅': setV('x'); goTo(cur.r, cur.m, cur.b + 1); break;
       case '⌫':
-        if (c && !fresh) { const mm = c.match(/^(.*?)(\.,|[a-z]{1,2}[',]*|.)$/i); setV(mm ? mm[1] : ''); }
+        if (c && !fresh) { const mm = c.match(/^(.*?)(\.,|[a-z]{1,2}['‚]*|.)$/i); setV(mm ? mm[1] : ''); }
         else if (c) setV('');
         else { goTo(cur.r, cur.m, cur.b - 1); fresh = false; }
         break;
@@ -675,7 +729,7 @@ window.SF = window.SF || {};
     const kp = U.$('#k-kp', el), on = kpOn();
     U.$('#k-kpon', el).checked = on;
     kp.style.display = on ? '' : 'none';
-    kp.innerHTML = `<div class="kpcur" id="k-kpcur"></div><div class="kphint">Feo maromaro ao anaty temps iray: tsindrio <b>.</b> (½) na <b>.,</b> (¾ + ¼) eo anelanelany, ohatra <b>d</b> <b>.</b> <b>r</b>. Feo roa mifanila (¼ avy): <b>+</b> eo anelanelany, ohatra <b>–</b> <b>.</b> <b>m</b> <b>+</b> <b>f</b> = <code>-.mf</code>. Raha tsy misy, mandeha any amin'ny temps manaraka ny feo faharoa.</div>` + KP.map(row => `<div class="kp">${row.map(k => `<button class="${/^[a-z]+$/.test(k) ? 'n' : ''}" data-k="${k}" title="${k === '∅' ? 'silence (x)' : k === '–' ? 'tohizana (-)' : k === '+' ? 'Feo manaraka ao amin\'ity temps ity ihany' : ''}">${k}</button>`).join('')}</div>`).join('');
+    kp.innerHTML = `<div class="kpcur" id="k-kpcur"></div><div class="kphint">Feo maromaro ao anaty temps iray: tsindrio <b>.</b> (½) na <b>.,</b> (¾ + ¼) eo anelanelany, ohatra <b>d</b> <b>.</b> <b>r</b>. Feo roa mifanila (¼ avy): <b>+</b> eo anelanelany, ohatra <b>–</b> <b>.</b> <b>m</b> <b>+</b> <b>f</b> = <code>-.mf</code>. Raha tsy misy, mandeha any amin'ny temps manaraka ny feo faharoa.</div>` + KP.map(row => `<div class="kp">${row.map(k => `<button class="${/^[a-z]+$/.test(k) ? 'n' : ''}" data-k="${k}" title="${k === OCT ? 'octave ambany' : k === '.,' ? '¾ + ¼' : k === '∅' ? 'silence (x)' : k === '–' ? 'tohizana (-)' : k === '+' ? 'Feo manaraka ao amin\'ity temps ity ihany' : ''}">${k}</button>`).join('')}</div>`).join('');
     kp.onpointerdown = e => { if (e.target.closest('button')) e.preventDefault(); };   // keep the focus in the beat box
     kp.onclick = e => { const b = e.target.closest('button'); if (b) { kpPress(b.dataset.k); kpShow(); } };
     kpShow();
@@ -817,6 +871,8 @@ window.SF = window.SF || {};
     $('#k-title').oninput = e => { sh.title = e.target.value; const o = $(`#k-sheet option[value="${sh.id}"]`); if (o) o.textContent = sh.title; const x = $('.ktit b'); if (x) x.textContent = sh.title; save(); };
     $('#k-mood').oninput = e => { sh.mood = e.target.value; const x = $('.kmood'); if (x) x.textContent = sh.mood; save(); };
     $('#k-author').oninput = e => { sh.author = e.target.value; const x = $('.kauth'); if (x) x.textContent = sh.author; save(); };
+    $('#k-nsolo').onchange = e => { sh.nSolo = +e.target.value; score(); save(); };
+    $('#k-nchoir').onchange = e => { sh.nChoir = +e.target.value; score(); save(); };
     $('#k-key').onchange = e => { sh.key = e.target.value; score(); save(); };
     $('#k-tempo').onchange = e => { sh.tempo = Math.min(240, Math.max(20, +e.target.value || 80)); e.target.value = sh.tempo; save(); };
     $('#k-ts').onchange = e => {
@@ -838,6 +894,8 @@ window.SF = window.SF || {};
     sc.oninput = e => {
       const t = e.target;
       if (t.classList.contains('kbt')) {
+        const nv = normOct(t.value);
+        if (nv !== t.value) { const back = t.value.length - t.selectionStart; t.value = nv; try { const pp = Math.max(0, nv.length - back); t.setSelectionRange(pp, pp); } catch (er) { } }
         if (t.value.includes(';')) {          // ";" is a shortcut for ".,"
           const pos = t.selectionStart, before = t.value.slice(0, pos).split(';').length - 1;
           t.value = t.value.replace(/;/g, '.,');

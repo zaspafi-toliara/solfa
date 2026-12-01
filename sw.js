@@ -1,6 +1,7 @@
 /* sw.js — keeps the app working offline.
  * deploy.R changes VERSION at every publication, so phones download the new files once and keep them.
- * App files: served from the phone first (opens at once, even with no or weak internet).
+ * App files: served from the phone first (opens at once, even with no or weak internet), then refreshed
+ *   quietly in the background; when a file has changed the page is told, and the next opening uses it.
  * Shared songs (hira/): new list fetched when the network answers quickly, otherwise the saved copy. */
 const VERSION = 'solfa-v3';
 const CORE = [
@@ -8,7 +9,7 @@ const CORE = [
   './js/config.js', './js/auth.js', './js/music.js', './js/audio.js', './js/pitch.js', './js/staff.js', './js/lessons.js',
   './js/app.js', './js/practice.js', './js/transcribe.js', './js/takelaka.js'
 ];
-const EXTRA = ['./js/vendor/jspdf.umd.min.js', './icons/icon-192.png', './icons/icon-512.png'];
+const EXTRA = ['./js/vendor/jspdf.umd.min.js', './css/fonts/spectral-latin-400-normal.woff2', './css/fonts/spectral-latin-800-normal.woff2', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
@@ -46,6 +47,19 @@ self.addEventListener('activate', e => {
   })());
 });
 
+let told = false;
+async function refresh(c, req, hit) {
+  try {
+    const r = await fetch(req, { cache: 'no-cache' });
+    if (!r.ok || r.type !== 'basic') return;
+    const a = hit.headers.get('etag') || hit.headers.get('last-modified'), b = r.headers.get('etag') || r.headers.get('last-modified');
+    await c.put(req, r);
+    if (a && b && a !== b && !told) {           // a file changed on the site: tell the open pages once
+      told = true;
+      (await self.clients.matchAll()).forEach(cl => cl.postMessage({ type: 'updated' }));
+    }
+  } catch (err) { }
+}
 const timeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
 
 self.addEventListener('fetch', e => {
@@ -73,7 +87,8 @@ self.addEventListener('fetch', e => {
     const hit = await c.match(req, { ignoreSearch: true }) ||
       (req.mode === 'navigate' ? (await c.match('./index.html')) || (await c.match('./')) : null);
     if (hit) {
-      if (url.pathname.includes('/hira/')) fetch(req).then(r => { if (r.ok) c.put(req, r); }).catch(() => { });   // refresh a song quietly
+      // refresh the saved copy quietly, so a new version arrives even if VERSION was not changed
+      e.waitUntil(refresh(c, req, hit));
       return hit;
     }
     try {
