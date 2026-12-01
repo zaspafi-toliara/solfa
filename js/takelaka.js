@@ -322,6 +322,8 @@ window.SF = window.SF || {};
       <div class="ksub muted">Ahenao ny hamafin'ny hafa mba handrenesana tsara ny anjaranao.</div></div>`;
   }
 
+  // a beat box grows with its text, so «d.r.,m» stays fully visible on a phone
+  const fitBeat = inp => { const n = inp.value.length; inp.style.minWidth = n > 1 ? (n * 0.62 + 0.6) + 'em' : ''; };
   const checkBeat = inp => { const bad = parseBeat(inp.value).bad; inp.classList.toggle('kbad', bad); inp.title = bad ? 'Misy litera tsy fantatra' : ''; };
   const mkOf = i => (sh.measures[i] && sh.measures[i].mk) || {};
   const bars = i => { const k = mkOf(i); return (k.rs ? ' krs' : '') + (k.re ? ' kre' : '') + (k.end ? ' kend' : ''); };
@@ -365,7 +367,7 @@ window.SF = window.SF || {};
     const mw = ro ? nb * 30 + (nb - 1) * 8 : nb * 40 + (nb - 1) * 10;
     let h = `<div class="khead"><span class="kmood">${U.esc(sh.mood)}</span><span class="ktit"><b>${U.esc(sh.title)}</b><small>Dô dia ${M.keyLabel(sh.key)} · ${sh.ts}</small></span><span class="kauth">${U.esc(sh.author)}</span></div>`;
     for (let s = 0; s < n; s += per) {
-      h += `<div class="ksys${ro ? ' kro' : ''}" style="grid-template-columns:${ro ? 30 : 64}px repeat(${per},minmax(${mw}px,1fr))"><div class="klab"></div>`;
+      h += `<div class="ksys${ro ? ' kro' : ''}" style="grid-template-columns:${ro ? 30 : 64}px repeat(${per},minmax(min-content,1fr));--mw:${mw}px"><div class="klab"></div>`;
       const msys = sh.measures.slice(s, s + per);
       const rowsHere = ro ? ROWS.filter(r => r.v ? msys.some(m => !isEmpty(m[r.v])) : msys.some(m => !isEmpty(m[r.l]))) : ROWS;
       for (let i = s; i < s + per; i++) h += i < n ? `<div class="kmh${bars(i)}" data-m="${i}"><button class="small knum" data-play="${i}" title="Alefa avy eto">${i + 1}</button>${badges(i)}<span class="grow"></span>${endBadges(i)}${ro ? '' : `<button class="small kx noprint" data-mk="${i}" title="Marika (nuance, reprise, D.C. …)">🏷</button><button class="small kx noprint" data-ins="${i}" title="Mesure vaovao aorian'ity">+</button><button class="small kx noprint" data-del="${i}" title="Fafao ity mesure ity">×</button>`}</div>` : '<div class="kmh"></div>';
@@ -398,7 +400,7 @@ window.SF = window.SF || {};
       h += '</div>';
     }
     U.$('#k-score', el).innerHTML = h;
-    if (!ro) U.$$('.kbt', el).forEach(checkBeat);
+    if (!ro) U.$$('.kbt', el).forEach(i => { checkBeat(i); fitBeat(i); });
     actM = actB = -1;
   }
   function focusBeat(r, m, b) {
@@ -611,20 +613,27 @@ window.SF = window.SF || {};
 
   // ---------- keypad (for phones): acts on the beat box that has the focus ----------
   const kpOn = () => { const v = SF.store.get('takelakaKeypad', null); return v == null ? !!(window.matchMedia && matchMedia('(pointer: coarse)').matches) : !!v; };
-  let cur = null, fresh = true;            // cur = {r, m, b} of the selected beat box
+  let cur = null, fresh = true, join = false;   // join = next note goes in the same beat, right after the previous one (-.mf)            // cur = {r, m, b} of the selected beat box
   const KP = [
     ['d', 'r', 'm', 'f', 's', 'l', 't', '⌫'],
     ["'", ',', '.', '.,', '–', '∅', '◀', '▶'],
-    ['di', 'ri', 'fi', 'si', 'te', '▲', '▼']
+    ['di', 'ri', 'fi', 'si', 'te', '+', '▲', '▼']
   ];
   const curInp = () => cur && U.$(`.kbt[data-r="${cur.r}"][data-m="${cur.m}"][data-b="${cur.b}"]`, el);
   function setV(v) { const i = curInp(); if (!i) return; i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }
+  function kpShow() {
+    const box = el && U.$('#k-kpcur', el); if (!box) return;
+    const i = curInp();
+    box.innerHTML = i ? `<b>${cur.r}</b> · mesure ${cur.m + 1} · temps ${cur.b + 1}: <code>${U.esc(i.value || '-')}${join ? '<span class="kjoin">+</span>' : ''}</code>`
+      : 'Tsindrio ny toerana hanoratana.';
+  }
   function goTo(r, m, b) {
     const n = nB(); if (b >= n) { m++; b = 0; } if (b < 0) { m--; b = n - 1; }
     if (m < 0) return;
     if (m >= sh.measures.length) { sh.measures.push(blank(n)); score(); save(); }
     cur = { r, m, b }; fresh = true;
     const i = curInp(); if (i) { i.focus({ preventScroll: true }); i.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    kpShow();
   }
   function preview() {
     const i = curInp(); if (!i) return;
@@ -637,15 +646,18 @@ window.SF = window.SF || {};
     if (!curInp()) return;
     const c = curInp().value, ri = VOICES.findIndex(v => v.id === cur.r);
     const putNote = tok => {
-      if (fresh || c === '') setV(tok);
+      if (join && c && !fresh) setV(c + tok);
+      else if (fresh || c === '') setV(tok);
       else if (/\.,?$/.test(c)) setV(c + tok);
       else { goTo(cur.r, cur.m, cur.b + 1); setV(tok); }
-      fresh = false; if (tok !== '-') preview();
+      fresh = false; join = false; if (tok !== '-') preview();
     };
+    if (k !== '+' && !/^[a-z]+$/.test(k) && k !== '–') join = false;
     switch (k) {
       case "'": case ',': if (/[a-z',]$/i.test(c)) { setV(c + k); fresh = false; preview(); } break;
       case '.': case '.,': setV((fresh && !c ? '' : c) + k); fresh = false; break;
       case '–': putNote('-'); break;
+      case '+': if (c && /[a-z',\-]$/i.test(c)) { join = true; fresh = false; } break;
       case '∅': setV('x'); goTo(cur.r, cur.m, cur.b + 1); break;
       case '⌫':
         if (c && !fresh) { const mm = c.match(/^(.*?)(\.,|[a-z]{1,2}[',]*|.)$/i); setV(mm ? mm[1] : ''); }
@@ -663,14 +675,16 @@ window.SF = window.SF || {};
     const kp = U.$('#k-kp', el), on = kpOn();
     U.$('#k-kpon', el).checked = on;
     kp.style.display = on ? '' : 'none';
-    kp.innerHTML = KP.map(row => `<div class="kp">${row.map(k => `<button class="${/^[a-z]+$/.test(k) ? 'n' : ''}" data-k="${k}" title="${k === '∅' ? 'silence (x)' : k === '–' ? 'tohizana (-)' : ''}">${k}</button>`).join('')}</div>`).join('');
+    kp.innerHTML = `<div class="kpcur" id="k-kpcur"></div><div class="kphint">Feo maromaro ao anaty temps iray: tsindrio <b>.</b> (½) na <b>.,</b> (¾ + ¼) eo anelanelany, ohatra <b>d</b> <b>.</b> <b>r</b>. Feo roa mifanila (¼ avy): <b>+</b> eo anelanelany, ohatra <b>–</b> <b>.</b> <b>m</b> <b>+</b> <b>f</b> = <code>-.mf</code>. Raha tsy misy, mandeha any amin'ny temps manaraka ny feo faharoa.</div>` + KP.map(row => `<div class="kp">${row.map(k => `<button class="${/^[a-z]+$/.test(k) ? 'n' : ''}" data-k="${k}" title="${k === '∅' ? 'silence (x)' : k === '–' ? 'tohizana (-)' : k === '+' ? 'Feo manaraka ao amin\'ity temps ity ihany' : ''}">${k}</button>`).join('')}</div>`).join('');
     kp.onpointerdown = e => { if (e.target.closest('button')) e.preventDefault(); };   // keep the focus in the beat box
-    kp.onclick = e => { const b = e.target.closest('button'); if (b) kpPress(b.dataset.k); };
+    kp.onclick = e => { const b = e.target.closest('button'); if (b) { kpPress(b.dataset.k); kpShow(); } };
+    kpShow();
     U.$('#k-kpon', el).onchange = e => { SF.store.set('takelakaKeypad', e.target.checked); keypadBind(); score(); };
     const sc = U.$('#k-score', el); if (sc._kp) return; sc._kp = true;
     sc.addEventListener('focusin', e => {
       const t = e.target; if (!t.classList.contains('kbt')) return;
       cur = { r: t.dataset.r, m: +t.dataset.m, b: +t.dataset.b }; fresh = true;
+      kpShow();
     });
   }
 
@@ -829,7 +843,7 @@ window.SF = window.SF || {};
           t.value = t.value.replace(/;/g, '.,');
           try { t.setSelectionRange(pos + before, pos + before); } catch (er) { }
         }
-        sh.measures[+t.dataset.m][t.dataset.r][+t.dataset.b] = t.value.trim(); checkBeat(t); save();
+        sh.measures[+t.dataset.m][t.dataset.r][+t.dataset.b] = t.value.trim(); checkBeat(t); fitBeat(t); kpShow(); save();
       }
       else if (t.dataset.l) { sh.measures[+t.dataset.m][t.dataset.l][+t.dataset.b] = t.value; save(); }
     };
