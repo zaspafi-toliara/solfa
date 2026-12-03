@@ -201,3 +201,23 @@ input[type=search] { font: inherit; padding: 8px; border: 1px solid var(--line);
 @font-face { font-family: 'SfOct'; src: url(fonts/spectral-latin-400-normal.woff2) format('woff2'); unicode-range: U+201A; size-adjust: 65%; font-display: swap; }
 @font-face { font-family: 'SfTime'; src: url(fonts/spectral-latin-800-normal.woff2) format('woff2'); unicode-range: U+002C; size-adjust: 125%; font-display: swap; }
 .kbt, #k-kp button, #k-kp .kpcur code, .ksf { font-family: 'SfOct', 'SfTime', var(--mono); }
+/* point d'orgue above its beat */
+.kmh { position: relative; }
+.kferm { position: absolute; top: -1px; width: 18px; height: 10px; color: var(--ink); pointer-events: none; line-height: 0; }
+/* 🎹 piano */
+.kpiano { position: sticky; bottom: 64px; z-index: 10; background: #fff; border: 1px solid var(--line); border-radius: 14px;
+  padding: 8px; box-shadow: 0 -4px 16px rgba(0, 0, 0, .06); margin-top: 8px; }
+.kpiano .pnrow { gap: 6px 10px; margin-bottom: 6px; font-size: 14px; }
+.kpiano .pnrow select, .kpiano .pnrow input { min-height: 34px; padding: 3px 4px; }
+.piano { position: relative; display: flex; height: 130px; margin: 4px 0 6px; user-select: none; -webkit-user-select: none; touch-action: none; }
+.pk { min-width: 0; min-height: 0; padding: 0; margin: 0; cursor: pointer; font-family: 'SfOct', 'SfTime', var(--mono); }
+.pk.w { flex: 1; background: #fff; border: 1px solid #8a8a8a; border-radius: 0 0 6px 6px; display: flex; align-items: flex-end;
+  justify-content: center; padding-bottom: 6px; font-size: 13px; font-weight: 600; color: #333; }
+.pk.w.dk { background: #f3f7ff; }
+.pk.b { position: absolute; top: 0; width: calc(100% / 15 * 0.64); height: 60%; background: #2b2b2b; color: #fff; border: 0;
+  border-radius: 0 0 4px 4px; z-index: 2; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px; font-size: 10px; }
+.pk.on, .pk.w.on { background: #ffd75e; color: #000; }
+@media (max-width: 500px) { .pk.w { font-size: 11px; } .pk.b { font-size: 9px; } .piano { height: 120px; } }
+.kpiano .pnset summary { font-size: 13px; color: var(--muted); cursor: pointer; margin-bottom: 4px; }
+.kpiano .pnset[open] { margin-bottom: 4px; }
+#pn-vname { font-size: 13px; }

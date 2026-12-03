@@ -40,6 +40,7 @@ window.SF = window.SF || {};
     MKS.forEach(([k]) => { if (x[k]) o[k] = true; });
     if (NUANCES.includes(x.nu)) o.nu = x.nu;
     if (x.tx && String(x.tx).trim()) o.tx = String(x.tx).trim().slice(0, 40);
+    if (Array.isArray(x.fm)) { const f = [...new Set(x.fm.map(Number).filter(b => b >= 0 && b < 8))].sort(); if (f.length) o.fm = f; }
     return o;
   }
   const SEMI = { d: 0, di: 1, ra: 1, r: 2, re: 2, ri: 3, ma: 3, me: 3, m: 4, f: 5, fi: 6, fe: 6, s: 7, si: 8, se: 8, lo: 8, l: 9, le: 10, li: 10, ta: 10, te: 10, t: 11 };
@@ -173,6 +174,10 @@ window.SF = window.SF || {};
     return order;
   }
   /** events for a sequence of written measure indices (position p in the sequence = beat p*n) */
+  /** fermata beats (positions in the played sequence): each one lasts 2 beats instead of 1 */
+  function fermList(seq) { const n = nB(), f = []; seq.forEach((mi, p) => ((sh.measures[mi].mk || {}).fm || []).forEach(b => { if (b < n) f.push(p * n + b); })); return f; }
+  const warp = (F, t) => F.reduce((w, fb) => w + Math.min(1, Math.max(0, t - fb)), t);
+  function unwarp(F, w) { let lo = w - F.length, hi = w; for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (warp(F, mid) < w) lo = mid; else hi = mid; } return (lo + hi) / 2; }
   function events(seq) {
     const out = [], n = nB(), base = M.doMidi(sh.key);
     const vols = []; let cv = 1;
@@ -190,6 +195,8 @@ window.SF = window.SF || {};
         }));
       });
     });
+    const F = fermList(seq);
+    if (F.length) out.forEach(e => { const a = warp(F, e.start), z = warp(F, e.start + e.dur); e.start = a; e.dur = z - a; });
     return out;
   }
 
@@ -215,8 +222,8 @@ window.SF = window.SF || {};
       countIn: U.$('#k-count', el).checked ? n : 0,
       metronome: U.$('#k-metro', el).checked,
       voiceVol: VOICES.map(v => sh.voices[v.id].on ? sh.voices[v.id].vol : 0),
-      from: 0, minLength: seq.length * n,
-      onTick: b => { const p = Math.floor(b / n); b < 0 || p >= seq.length ? setActive(-1, -1) : setActive(seq[p], Math.floor(b % n)); },
+      from: 0, minLength: warp(fermList(seq), seq.length * n),
+      onTick: w => { const F = fermList(seq), b = w < 0 ? w : unwarp(F, w), p = Math.floor(b / n); b < 0 || p >= seq.length ? setActive(-1, -1) : setActive(seq[p], Math.floor(b % n)); },
       onEnd: () => { ctrl = null; setActive(-1, -1); playBtn(); if (!userStop && U.$('#k-loop', el) && U.$('#k-loop', el).checked) play(); }
     });
     playBtn();
@@ -242,7 +249,7 @@ window.SF = window.SF || {};
   U.register('takelaka', {
     init(e) { elW = e; },
     show() { ro = false; el = elW; document.body.classList.add('wide'); load(); page(); },
-    hide() { stop(); if (saveT) flush(); document.body.classList.remove('wide'); elW.classList.remove('printme'); }
+    hide() { stop(); pnAbort(); if (saveT) flush(); document.body.classList.remove('wide'); elW.classList.remove('printme'); }
   });
   U.register('hira', {
     init(e) { elR = e; },
@@ -296,15 +303,17 @@ window.SF = window.SF || {};
           <li>Toerana banga = <code>-</code> (tohizana ny feo teo aloha). <code>x</code> = silence. Mesure banga tanteraka amin'ny feo iray = mangina io feo io (ohatra: ny amboarampeo mandritra ny solo).</li>
           <li><code>d.r</code> = demi-temps · <code>d.,r</code> = ¾ + ¼ · <code>-.,r</code> = tohizana ¾ dia r · <code>.m</code> = silence ½ dia m · <code>-.fm</code> = tohizana ½ dia f sy m (¼ avy). Raha manoratra <code>;</code> ianao dia lasa <code>.,</code> ho azy.</li>
           <li>Fitendry: <code>Espace</code>, <code>:</code> na <code>!</code> = temps manaraka · <code>Entrée</code> = feo manaraka · <code>⌫</code> amin'ny toerana banga = miverina. Mena ny toerana raha misy litera tsy fantatra.</li>
-          <li>Marika: tsindrio ny <b>🏷</b> eo amin'ny mesure: nuance (<i>pp p mp mf f ff, cresc., dim., rit.</i>), reprise <b>‖: :‖</b>, <b>§</b> Segno, <b>Fine</b>, <b>D.C.</b>, <b>D.S.</b>, <b>‖</b> farany. Arahin'ny famakiana ireo (ary ovain'ny nuance ny hamafiny).</li>
+          <li>Marika: tsindrio ny <b>🏷</b> eo amin'ny mesure: nuance (<i>pp p mp mf f ff, cresc., dim., rit.</i>), reprise <b>‖: :‖</b>, <b>§</b> Segno, <b>Fine</b>, <b>D.C.</b>, <b>D.S.</b>, <b>‖</b> farany, <b>𝄐</b> point d'orgue (temps iray avo roa heny ny faharetany). Arahin'ny famakiana ireo (ary ovain'ny nuance ny hamafiny).</li>
           <li>Tononkira: toerana iray isaky ny temps. <code>Tab</code> = temps manaraka (mandeha amin'ny mesure manaraka rehefa tapitra), <code>Maj+Tab</code> = miverina.</li>
           <li>6/8: ny tempo dia isaina amin'ny ♩. (2 isaky ny mesure). Ténor sy Basse: octave iray ambany noho ny voasoratra (azo ovaina eo amin'ny feo tsirairay). Tsindrio ny laharan'ny mesure raha hanomboka eo.</li>
         </ul></details>
       <div id="k-score"></div>
       <div class="keypad noprint" id="k-kp" style="display:none"></div>
+      <div class="kpiano noprint" id="k-pn" style="display:none"></div>
       <div class="row noprint" style="margin:4px 0 12px">
         <button class="small" id="k-add">+ Mesure 4</button>
         <label class="row" style="font-size:14px"><input type="checkbox" id="k-kpon"> 🔢 Bokotra solfa (finday)</label>
+        <label class="row" style="font-size:14px"><input type="checkbox" id="k-pnon"> 🎹 Klavie</label>
         <label class="row" style="font-size:14px">Mesure isaky ny andalana<select id="k-per">${[1, 2, 3, 4, 5, 6].map(p => `<option${p === sh.per ? ' selected' : ''}>${p}</option>`).join('')}</select></label>
       </div>
       <div class="card noprint"><div class="row">
@@ -351,6 +360,11 @@ window.SF = window.SF || {};
     if (k.tx) h += `<span class="kbg ktx">${U.esc(k.tx)}</span>`;
     return h;
   }
+  const FERM = '<svg viewBox="0 0 20 11" width="18" height="10" aria-label="point d\'orgue"><path d="M2 10 A8 8 0 0 1 18 10" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="8.3" r="1.6" fill="currentColor"/></svg>';
+  function fermatas(i) {
+    const k = mkOf(i), n = nB();
+    return (k.fm || []).filter(b => b < n).map(b => `<span class="kferm" style="left:calc(${(b + 0.5) / n * 100}% - 9px)" title="Point d'orgue, temps ${b + 1}">${FERM}</span>`).join('');
+  }
   function endBadges(i) {
     const k = mkOf(i); let h = '';
     if (k.fine) h += '<span class="kbg">Fine</span>';
@@ -368,12 +382,15 @@ window.SF = window.SF || {};
       <div class="row" style="flex-direction:column;align-items:flex-start;gap:6px;margin:10px 0">
         ${MKS.map(([key, sym, name]) => `<label class="row"><input type="checkbox" data-k="${key}"${k[key] ? ' checked' : ''}> <b style="min-width:42px;display:inline-block">${sym}</b> ${name}</label>`).join('')}
       </div>
+      <div class="row" style="gap:10px;margin:0 0 10px"><b>𝄐 Point d'orgue</b> amin'ny temps:
+        ${Array.from({ length: nB() }, (_, b) => `<label class="row"><input type="checkbox" data-fm="${b}"${(k.fm || []).includes(b) ? ' checked' : ''}> ${b + 1}</label>`).join('')}</div>
       <label class="f">Soratra hafa (ohatra: Solo, Tutti, Bis)<input type="text" id="mk-tx" maxlength="40"></label>
       <div class="row" style="margin-top:10px"><button class="pri" id="mk-ok">Ekena</button><button id="mk-clr">Fafao ny marika</button><button onclick="SF.ui.closeModal()">Aoka ihany</button></div>`, m => {
       U.$('#mk-tx', m).value = k.tx || '';
       U.$('#mk-ok', m).onclick = () => {
         const o = { nu: U.$('#mk-nu', m).value, tx: U.$('#mk-tx', m).value };
         U.$$('[data-k]', m).forEach(c => { o[c.dataset.k] = c.checked; });
+        o.fm = U.$$('[data-fm]', m).filter(c => c.checked).map(c => +c.dataset.fm);
         sh.measures[i].mk = cleanMk(o); U.closeModal(); stop(); score(); save();
       };
       U.$('#mk-clr', m).onclick = () => { sh.measures[i].mk = {}; U.closeModal(); stop(); score(); save(); };
@@ -387,7 +404,7 @@ window.SF = window.SF || {};
       h += `<div class="ksys${ro ? ' kro' : ''}" style="grid-template-columns:${ro ? 30 : 64}px repeat(${per},minmax(min-content,1fr));--mw:${mw}px"><div class="klab"></div>`;
       const msys = sh.measures.slice(s, s + per);
       const rowsHere = ro ? ROWS_ALL.filter(r => r.v ? msys.some(m => !isEmpty(m[r.v])) : msys.some(m => !isEmpty(m[r.l]))) : rowsEdit();
-      for (let i = s; i < s + per; i++) h += i < n ? `<div class="kmh${bars(i)}" data-m="${i}"><button class="small knum" data-play="${i}" title="Alefa avy eto">${i + 1}</button>${badges(i)}<span class="grow"></span>${endBadges(i)}${ro ? '' : `<button class="small kx noprint" data-mk="${i}" title="Marika (nuance, reprise, D.C. …)">🏷</button><button class="small kx noprint" data-ins="${i}" title="Mesure vaovao aorian'ity">+</button><button class="small kx noprint" data-del="${i}" title="Fafao ity mesure ity">×</button>`}</div>` : '<div class="kmh"></div>';
+      for (let i = s; i < s + per; i++) h += i < n ? `<div class="kmh${bars(i)}" data-m="${i}"><button class="small knum" data-play="${i}" title="Alefa avy eto">${i + 1}</button>${badges(i)}<span class="grow"></span>${endBadges(i)}${fermatas(i)}${ro ? '' : `<button class="small kx noprint" data-mk="${i}" title="Marika (nuance, reprise, D.C. …)">🏷</button><button class="small kx noprint" data-ins="${i}" title="Mesure vaovao aorian'ity">+</button><button class="small kx noprint" data-del="${i}" title="Fafao ity mesure ity">×</button>`}</div>` : '<div class="kmh"></div>';
       rowsHere.forEach(row => {
         if (row.v) {
           const v = VBY[row.v];
@@ -434,7 +451,7 @@ window.SF = window.SF || {};
       const ms = sh.measures.slice(s, s + per);
       L.push(`Mesure ${s + 1}–${s + ms.length}`);
       if (ms.some(m => Object.keys(m.mk || {}).length)) L.push('Marika'.padEnd(11) + '| ' + ms.map(m => { const k = m.mk || {};
-        return [k.rs && '‖:', k.sg && '§', k.nu, k.tx, k.fine && 'Fine', k.dc && 'D.C.', k.ds && 'D.S.', k.sge && '§', k.re && ':‖', k.end && '‖'].filter(Boolean).join(' '); }).join(' | ') + ' |');
+        return [k.rs && '‖:', k.sg && '§', k.nu, k.tx, k.fine && 'Fine', k.dc && 'D.C.', k.ds && 'D.S.', k.sge && '§', k.re && ':‖', k.end && '‖', ...(k.fm || []).map(b => '𝄐' + (b + 1))].filter(Boolean).join(' '); }).join(' | ') + ' |');
       ROWS_ALL.forEach(row => {
         if (row.v) {
           if (ms.every(m => isEmpty(m[row.v]))) return;
@@ -597,6 +614,12 @@ window.SF = window.SF || {};
         if (k.sg) { doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text('§', x, y + 3); x += 3; }
         if (k.nu) { doc.setFont('times', 'bolditalic'); doc.setFontSize(10.5); doc.text(k.nu, x, y + 3); x += doc.getTextWidth(k.nu) + 1.5; }
         if (k.tx) { doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.text(k.tx, x, y + 3); }
+        (k.fm || []).filter(b => b < nb).forEach(b => {
+          const cx = bx0(j, b) + bw[j][b] / 2, by = y + 3.6;
+          doc.setDrawColor(0); doc.setLineWidth(0.3);
+          doc.lines([[0, -2.4, 3.6, -2.4, 3.6, 0]], cx - 1.8, by, [1, 1], 'S');
+          doc.setFillColor(0); doc.circle(cx, by - 0.5, 0.35, 'F');
+        });
         const right = [k.fine && 'Fine', k.dc && 'D.C. al Fine', k.ds && 'D.S. al Fine'].filter(Boolean).join('   ');
         let xr = xm(j + 1) - 1;
         if (k.sge) { doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text('§', xr, y + 3, { align: 'right' }); xr -= 3.2; }
@@ -728,7 +751,7 @@ window.SF = window.SF || {};
   function keypadBind() {
     const kp = U.$('#k-kp', el), on = kpOn();
     U.$('#k-kpon', el).checked = on;
-    kp.style.display = on ? '' : 'none';
+    kp.style.display = on && !pnOn() ? '' : 'none';
     kp.innerHTML = `<div class="kpcur" id="k-kpcur"></div><div class="kphint">Feo maromaro ao anaty temps iray: tsindrio <b>.</b> (½) na <b>.,</b> (¾ + ¼) eo anelanelany, ohatra <b>d</b> <b>.</b> <b>r</b>. Feo roa mifanila (¼ avy): <b>+</b> eo anelanelany, ohatra <b>–</b> <b>.</b> <b>m</b> <b>+</b> <b>f</b> = <code>-.mf</code>. Raha tsy misy, mandeha any amin'ny temps manaraka ny feo faharoa.</div>` + KP.map(row => `<div class="kp">${row.map(k => `<button class="${/^[a-z]+$/.test(k) ? 'n' : ''}" data-k="${k}" title="${k === OCT ? 'octave ambany' : k === '.,' ? '¾ + ¼' : k === '∅' ? 'silence (x)' : k === '–' ? 'tohizana (-)' : k === '+' ? 'Feo manaraka ao amin\'ity temps ity ihany' : ''}">${k}</button>`).join('')}</div>`).join('');
     kp.onpointerdown = e => { if (e.target.closest('button')) e.preventDefault(); };   // keep the focus in the beat box
     kp.onclick = e => { const b = e.target.closest('button'); if (b) { kpPress(b.dataset.k); kpShow(); } };
@@ -843,6 +866,190 @@ window.SF = window.SF || {};
     mixer(); bindMixer(); score();
     $('#k-score').onclick = e => { const b = e.target.closest('[data-play]'); if (b) { $('#k-from').value = +b.dataset.play + 1; play(); } };
   }
+
+  // ---------- 🎹 piano: 2 octaves labelled in sol-fa, sounding in the song's key ----------
+  // Without recording: a key writes its note in the selected beat box (like the keypad).
+  // ⏺ Raketo: count-in + metronome (and the other voices if wanted); the notes played are rounded to the chosen
+  // division and written into the chosen voice from the chosen measure. ↶ undoes the last recording.
+  const pnOn = () => !!SF.store.get('takelakaPiano', false);
+  const WHITE = [0, 2, 4, 5, 7, 9, 11];
+  // computer keyboard: Z S X D C V G B H N J M = lower octave, Q 2 W 3 E R 5 T 6 Y 7 U I = upper octave
+  const KEYMAP = { z: 0, s: 1, x: 2, d: 3, c: 4, v: 5, g: 6, b: 7, h: 8, n: 9, j: 10, m: 11,
+    q: 12, '2': 13, w: 14, '3': 15, e: 16, r: 17, '5': 18, t: 19, '6': 20, y: 21, '7': 22, u: 23, i: 24 };
+  const pn = { v: null, loBy: {}, rec: null, undo: null, down: new Set() };
+  const pnLabel = r => normOct(M.relToName(r)).replace(/^ta/, 'te');
+  const pnVoice = () => pn.v || (cur && cur.r) || 'S';
+  const pnLo = v => pn.loBy[v] != null ? pn.loBy[v] : (v === 'B' ? -12 : 0);
+  function pianoKeys() {
+    const v = pnVoice(), lo = pnLo(v);
+    let w = '', bl = '', wi = 0;
+    for (let r = lo; r <= lo + 24; r++) {
+      const pc = ((r % 12) + 12) % 12;
+      if (WHITE.includes(pc)) { w += `<button class="pk w${pc === 0 ? ' dk' : ''}" data-r="${r}"><span>${U.esc(pnLabel(r))}</span></button>`; wi++; }
+      else bl += `<button class="pk b" data-r="${r}" style="left:calc(${wi - 0.32} * 100% / 15)"><span>${U.esc(pnLabel(r))}</span></button>`;
+    }
+    return w + bl;
+  }
+  function pianoBind() {
+    const box = U.$('#k-pn', el), on = pnOn();
+    U.$('#k-pnon', el).checked = on;
+    box.style.display = on ? '' : 'none';
+    U.$('#k-pnon', el).onchange = e => { SF.store.set('takelakaPiano', e.target.checked); if (!e.target.checked) pnAbort(); keypadBind(); pianoBind(); };
+    if (!on) return;
+    const v = pnVoice();
+    box.innerHTML = `
+      <details class="pnset"${pn.open ? ' open' : ''}><summary>⚙ Safidy · ❓</summary>
+      <div class="row pnrow">
+        <label class="f">Feo<select id="pn-v">${VOICES.map(x => `<option value="${x.id}"${x.id === v ? ' selected' : ''}>${x.name}</option>`).join('')}</select></label>
+        <label class="f">Avy amin'ny mesure<input type="number" id="pn-m" min="1" value="${cur ? cur.m + 1 : 1}" style="width:62px"></label>
+        <label class="f">Fizarana<select id="pn-g"><option value="1">1 temps</option><option value="0.5" selected>½</option><option value="0.25">¼</option></select></label>
+        <label class="f">Hafainganana<select id="pn-sp">${[1, 0.9, 0.8, 0.7, 0.6, 0.5].map(x => `<option value="${x}">${Math.round(x * 100)}%</option>`).join('')}</select></label>
+        <label class="row"><input type="checkbox" id="pn-acc" checked> Feo hafa</label>
+      </div>
+      <div class="kphint">Tsy mandrakitra: tsindrio ny klavie dia voasoratra ao amin'ny toerana voafidy ny feo. <b>⏺ Raketo</b>: isaina aloha mesure iray,
+        avy eo tendreo ny hira miaraka amin'ny métronome, ary <b>⏹ Vita</b> rehefa tapitra. Solosaina: <b>Z S X D C V G B H N J M</b> (octave ambany) sy <b>Q 2 W 3 E R 5 T 6 Y 7 U I</b> (octave ambony).</div>
+      </details>
+      <div class="row pnrow">
+        <b id="pn-vname"></b>
+        <button class="small" id="pn-dn" title="Octave ambany">◀ oct</button><button class="small" id="pn-up" title="Octave ambony">oct ▶</button>
+        <button class="pri" id="pn-rec">⏺ Raketo</button><button class="small" id="pn-undo" title="Avereno: fafao ny raketa farany"${pn.undo ? '' : ' disabled'}>↶</button>
+        <span id="pn-st" class="muted"></span>
+      </div>
+      <div class="piano" id="pn-keys">${pianoKeys()}</div>`;
+    const $ = q => U.$(q, box);
+    const keys = () => { $('#pn-keys').innerHTML = pianoKeys(); $('#pn-vname').textContent = VOICES.find(x => x.id === pnVoice()).name; };
+    keys();
+    $('.pnset').ontoggle = e => { pn.open = e.target.open; };
+    $('#pn-v').onchange = e => { pn.v = e.target.value; keys(); };
+    $('#pn-dn').onclick = () => { const v2 = pnVoice(); pn.loBy[v2] = Math.max(-24, pnLo(v2) - 12); keys(); };
+    $('#pn-up').onclick = () => { const v2 = pnVoice(); pn.loBy[v2] = Math.min(12, pnLo(v2) + 12); keys(); };
+    $('#pn-rec').onclick = () => pn.rec ? pnStop() : pnRecord();
+    $('#pn-undo').onclick = pnUndo;
+    const kb = $('#pn-keys');
+    kb.onpointerdown = e => {
+      const k = e.target.closest('.pk'); if (!k) return;
+      e.preventDefault(); try { k.setPointerCapture(e.pointerId); } catch (er) { }
+      pnDown(+k.dataset.r);
+    };
+    const up = e => { const k = e.target.closest('.pk'); if (k) pnUp(+k.dataset.r); };
+    kb.onpointerup = up; kb.onpointercancel = up;
+  }
+  function pnKeyEl(r) { return U.$(`#pn-keys .pk[data-r="${r}"]`, el); }
+  function pnDown(r) {
+    if (pn.down.has(r)) return;
+    pn.down.add(r);
+    const k = pnKeyEl(r); if (k) k.classList.add('on');
+    A.ensure();
+    A.note(M.doMidi(sh.key) + 12 * sh.voices[pnVoice()].oct + r, A.now() + 0.005, 0.6);
+    if (pn.rec) {
+      const b = pn.rec.ctrl.beatAt(A.now());
+      if (pn.rec.cur) pn.rec.notes.push(Object.assign(pn.rec.cur, { b1: b }));
+      pn.rec.cur = { r, b0: b };
+      return;
+    }
+    // not recording: write the note in the selected beat box
+    if (!curInp()) goTo(pnVoice(), Math.max(0, (+U.$('#pn-m', el).value || 1) - 1), 0);
+    const name = pnLabel(r), letters = name.replace(/['‚]/g, '');
+    kpPress(letters);
+    for (const ch of name.slice(letters.length)) kpPress(ch === "'" ? "'" : OCT);
+    kpShow();
+  }
+  function pnUp(r) {
+    pn.down.delete(r);
+    const k = pnKeyEl(r); if (k) k.classList.remove('on');
+    if (pn.rec && pn.rec.cur && pn.rec.cur.r === r) {
+      pn.rec.notes.push(Object.assign(pn.rec.cur, { b1: pn.rec.ctrl.beatAt(A.now()) }));
+      pn.rec.cur = null;
+    }
+  }
+  function pnRecord() {
+    stop();
+    const v = pnVoice(), n = nB(), T = TS[sh.ts];
+    const m0 = Math.min(sh.measures.length, Math.max(1, +U.$('#pn-m', el).value || 1)) - 1;
+    const speed = +U.$('#pn-sp', el).value || 1;
+    const seq = []; for (let i = m0; i < sh.measures.length; i++) seq.push(i);
+    const acc = U.$('#pn-acc', el).checked ? events(seq).filter(e => VOICES[e.voice].id !== v) : [];
+    A.ensure();
+    const st = U.$('#pn-st', el), btn = U.$('#pn-rec', el);
+    pn.rec = { v, m0, n, notes: [], cur: null };
+    pn.rec.ctrl = A.play({
+      events: acc, tempo: sh.tempo * speed / T.unit, beatsPerMeasure: n, countIn: n, metronome: true, minLength: 100000,
+      voiceVol: VOICES.map(x => sh.voices[x.id].on ? sh.voices[x.id].vol : 0),
+      onTick: b => {
+        if (!pn.rec) return;
+        if (b < 0) { st.textContent = 'Isao: ' + (Math.floor(b) + n + 1); return; }
+        const mi = m0 + Math.floor(b / n);
+        st.textContent = `● Mesure ${mi + 1} · temps ${Math.floor(b % n) + 1}`;
+        if (mi < sh.measures.length) setActive(mi, Math.floor(b % n));
+      },
+      onEnd: () => { }
+    });
+    btn.textContent = '⏹ Vita'; btn.className = 'bad';
+  }
+  function pnAbort() { if (pn.rec) { const r = pn.rec; pn.rec = null; r.ctrl.stop(); setActive(-1, -1); } }
+  function pnStop() {
+    const r = pn.rec; if (!r) return;
+    pn.rec = null;
+    const bEnd = r.ctrl.beatAt(A.now());
+    if (r.cur) r.notes.push(Object.assign(r.cur, { b1: bEnd }));
+    r.ctrl.stop(); setActive(-1, -1);
+    const btn = U.$('#pn-rec', el), st = U.$('#pn-st', el);
+    if (btn) { btn.textContent = '⏺ Raketo'; btn.className = 'pri'; }
+    const g = +U.$('#pn-g', el).value || 0.5, per = Math.round(1 / g), n = r.n;
+    const notes = r.notes.filter(x => x.b1 > 0)
+      .map(x => ({ r: x.r, s: Math.max(0, Math.round(x.b0 / g)), e: Math.round(x.b1 / g) }))
+      .sort((a, b) => a.s - b.s);
+    if (!notes.length) { if (st) st.textContent = 'Tsy nisy feo voatendry.'; return; }
+    notes.forEach(x => { if (x.e <= x.s) x.e = x.s + 1; });
+    const nMeas = Math.ceil(Math.max(...notes.map(x => x.e)) / (n * per));
+    const slots = Array(nMeas * n * per).fill('x');
+    notes.forEach(x => { slots[x.s] = pnLabel(x.r); for (let k = x.s + 1; k < x.e && k < slots.length; k++) slots[k] = '-'; });
+    const half = (a, b) => b === '-' || (a === 'x' && b === 'x') ? a : a + b;
+    const cell = t => {
+      if (t.every(x => x === 'x')) return 'x';
+      if (t.length === 1) return t[0];
+      if (t.length === 2) return t[1] === '-' ? t[0] : t[0] + '.' + t[1];
+      if (t[1] === '-' && t[2] === '-' && t[3] === '-') return t[0];
+      if (t[1] === '-' && t[2] === '-') return t[0] + '.,' + t[3];
+      return half(t[0], t[1]) + '.' + half(t[2], t[3]);
+    };
+    // keep what was there, for ↶
+    pn.undo = { v: r.v, m0: r.m0, len: sh.measures.length, prev: sh.measures.slice(r.m0, r.m0 + nMeas).map(m => m[r.v].slice()) };
+    while (sh.measures.length < r.m0 + nMeas) sh.measures.push(blank(n));
+    for (let q = 0; q < nMeas; q++) {
+      const sl = slots.slice(q * n * per, (q + 1) * n * per);
+      sh.measures[r.m0 + q][r.v] = sl.every(x => x === 'x') ? Array(n).fill('')
+        : Array.from({ length: n }, (_, b) => cell(sl.slice(b * per, b * per + per)));
+    }
+    score(); save();
+    const ub = U.$('#pn-undo', el); if (ub) ub.disabled = false;
+    if (st) st.textContent = `✔ Voasoratra: ${VOICES.find(x => x.id === r.v).name}, mesure ${r.m0 + 1}–${r.m0 + nMeas}`;
+  }
+  function pnUndo() {
+    const u = pn.undo; if (!u) return;
+    u.prev.forEach((arr, q) => { if (sh.measures[u.m0 + q]) sh.measures[u.m0 + q][u.v] = arr; });
+    for (let q = u.prev.length; q + u.m0 < sh.measures.length && sh.measures.length > u.len; ) {
+      const m = sh.measures[sh.measures.length - 1];
+      if (VOICES.some(v => !isEmpty(m[v.id])) || LYR.some(l => !isEmpty(m[l.id]))) break;
+      sh.measures.pop();
+    }
+    pn.undo = null; score(); save();
+    const ub = U.$('#pn-undo', el); if (ub) ub.disabled = true;
+    const st = U.$('#pn-st', el); if (st) st.textContent = '↶ Naverina';
+  }
+  // computer keyboard plays the piano when no text box has the focus
+  document.addEventListener('keydown', e => {
+    if (ro || el !== elW || !pnOn() || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) return;
+    if (!elW.classList.contains('on') || !U.$('#pn-keys', elW)) return;
+    const k = KEYMAP[e.key.toLowerCase()]; if (k == null) return;
+    e.preventDefault(); pnDown(pnLo(pnVoice()) + k);
+  });
+  document.addEventListener('keyup', e => {
+    if (ro || el !== elW || !pnOn()) return;
+    const k = KEYMAP[(e.key || '').toLowerCase()]; if (k == null) return;
+    pnUp(pnLo(pnVoice()) + k);
+  });
 
   function bindMixer() {
     const mix = U.$('#k-mix', el);
@@ -1005,5 +1212,6 @@ window.SF = window.SF || {};
       });
     };
     keypadBind();
+    pianoBind();
   }
 })(window.SF);

@@ -37,12 +37,171 @@ window.SF = window.SF || {};
           <div class="muted" id="t-time"></div></div>
           <canvas class="ladder" id="t-lad" style="height:220px"></canvas></div>
       </div>
+      <div class="card"><h2>📂 Rakitra feo → Solfa</h2>
+        <p class="muted">Ampidiro hira efa voarakitra (mp3, m4a, wav, ogg, feo WhatsApp…). Tsara indrindra: feo <b>iray</b> ihany, mazava,
+        tsy misy zavamaneno na amboarampeo miaraka aminy, ary tempo tsy miova. Ampiasaina ny «Dô dia», «Mesure», «Feo» ary «Fizarana» etsy ambony.</p>
+        <div class="row"><label class="btn">📂 Misafidy rakitra<input type="file" id="f-file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.opus,.aac,.webm,.amr" style="display:none"></label>
+          <span id="f-name" class="muted"></span></div>
+        <div class="row" style="margin-top:8px">
+          <button id="f-tap" disabled>👆 Henoy ary tsindrio isaky ny temps</button>
+          <button id="f-tapstop" style="display:none">⏹ Vita</button>
+          <span id="f-tapinfo" class="muted"></span></div>
+        <p class="muted" style="margin:6px 0 0;font-size:13px">Tsy voatery: raha tsindrianao isaky ny temps (8 farafahakeliny) mandritra ny fihainoana dia fantatry ny app ny tempo sy ny fiandohan'ny mesure.
+          Manomboka amin'ny temps voalohany amin'ny mesure (6/8: tsindrio isaky ny ♩., indroa isaky ny mesure). Raha tsy manindry ianao dia ny «Tempo» etsy ambony no ampiasaina, ary ny feo voalohany no fiandohana.</p>
+        <div class="row" style="margin-top:8px">
+          <label class="f">Ny feo voalohany dia amin'ny temps<select id="f-pick"></select></label>
+          <button class="pri" id="f-go" disabled>🎼 Avadika ho solfa</button></div>
+        <div class="muted" id="f-prog" style="margin-top:6px"></div>
+      </div>
       <div id="t-res"></div>`;
     U.$('#t-keyplay', el).onclick = () => {
       const k = U.$('#t-key', el).value;
       A.playKey(M.doMidi(k === 'auto' ? 'C' : k) + SF.settings.voiceShift());
     };
     U.$('#t-go', el).onclick = toggle;
+    buildFile();
+  }
+
+  // ---------- from an audio file (same analysis as live singing) ----------
+  let fileData = null, fileUrl = null, taps = [], tapAu = null, tapFit = null;
+  function buildFile() {
+    const $ = s => U.$(s, el);
+    const pickOpts = () => {
+      const n = +$('#t-beats').value;
+      $('#f-pick').innerHTML = Array.from({ length: n }, (_, i) => `<option value="${i + 1}">${i + 1}${i ? '' : ' (fiandohan\'ny mesure)'}</option>`).join('');
+    };
+    pickOpts(); $('#t-beats').addEventListener('change', pickOpts);
+    $('#f-file').onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      fileData = null; taps = []; tapFit = null;
+      $('#f-go').disabled = $('#f-tap').disabled = true; $('#f-tapinfo').textContent = '';
+      $('#f-name').textContent = f.name + ' — vakiana…';
+      try {
+        fileData = await decodeFile(f);
+        if (fileData.dur > 600) { fileData = null; $('#f-name').textContent = f.name + ': lava loatra (10 min farafahabetsany).'; return; }
+        if (fileUrl) URL.revokeObjectURL(fileUrl);
+        fileUrl = URL.createObjectURL(f);
+        $('#f-name').textContent = `${f.name} — ${Math.floor(fileData.dur / 60)}:${String(Math.round(fileData.dur % 60)).padStart(2, '0')}`;
+        $('#f-go').disabled = $('#f-tap').disabled = false;
+      } catch (err) {
+        $('#f-name').textContent = f.name + ': tsy voavaky io rakitra io. Andramo mp3, m4a na wav.';
+      }
+    };
+    // tap along while listening: gives tempo and where the beats are
+    $('#f-tap').onclick = () => {
+      if (!fileUrl) return;
+      if (!tapAu) {
+        tapAu = new Audio(fileUrl); taps = []; tapFit = null;
+        tapAu.onended = endTap;
+        tapAu.play().catch(() => { });
+        $('#f-tap').textContent = '👆 TSINDRIO (isaky ny temps)'; $('#f-tap').className = 'pri';
+        $('#f-tapstop').style.display = '';
+        $('#f-tapinfo').textContent = 'Tsindry: 0';
+        return;
+      }
+      taps.push(tapAu.currentTime);
+      $('#f-tapinfo').textContent = 'Tsindry: ' + taps.length;
+    };
+    $('#f-tapstop').onclick = endTap;
+    function endTap() {
+      if (tapAu) { tapAu.pause(); tapAu = null; }
+      $('#f-tap').textContent = '👆 Henoy ary tsindrio isaky ny temps'; $('#f-tap').className = '';
+      $('#f-tapstop').style.display = 'none';
+      tapFit = fitTaps(taps);
+      if (!tapFit) { $('#f-tapinfo').textContent = taps.length ? 'Tsindry vitsy loatra (8 farafahakeliny).' : ''; return; }
+      const beats = +$('#t-beats').value, perTap = beats === 6 ? 3 : 1;
+      const tempo = Math.round(60 / (tapFit.period / perTap));
+      $('#t-tempo').value = tempo;
+      $('#f-tapinfo').textContent = `✔ Tempo ${tempo}${beats === 6 ? ' (♪)' : ''} — tsindry ${taps.length}`;
+    }
+    $('#f-go').onclick = async () => {
+      if (!fileData) return;
+      stopAll();
+      const beats = +$('#t-beats').value, tempo = +$('#t-tempo').value || 72, spb = 60 / tempo;
+      const pick = +$('#f-pick').value || 1;
+      $('#f-go').disabled = true;
+      const prog = x => { $('#f-prog').textContent = `Mihaino ny feo… ${Math.round(x * 100)}%`; };
+      const fr = await frames(fileData, prog);
+      // where beat 1 of measure 1 is
+      let t0;
+      if (tapFit) t0 = tapFit.t0 - (pick - 1) * (beats === 6 ? tapFit.period / 3 : tapFit.period);
+      else {
+        const first = fr.findIndex((f, i) => f.midi != null && fr.slice(i, i + 4).every(g => g.midi != null));
+        if (first < 0) { $('#f-prog').textContent = 'Tsy nisy feo re tao amin\'io rakitra io.'; $('#f-go').disabled = false; return; }
+        t0 = fr[first].t - (pick - 1) * spb;
+      }
+      t0 = refineStart(fr, t0, spb);
+      readings = fr.map(f => ({ b: (f.t - t0) / spb, midi: f.midi, rms: f.rms })).filter(r => r.b >= 0);
+      recUrl = fileUrl;
+      $('#f-prog').textContent = '';
+      $('#f-go').disabled = false;
+      analyse();
+      U.$('#t-res', el).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  }
+  async function decodeFile(file) {
+    const ab = await file.arrayBuffer();
+    const ctx = SF.audio.ensure();
+    const buf = await new Promise((ok, no) => { const p = ctx.decodeAudioData(ab, ok, no); if (p && p.catch) p.catch(no); });
+    // one channel at 22 050 Hz: enough for singing voices and much faster to analyse
+    const SR = 22050, Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const off = new Off(1, Math.max(1, Math.ceil(buf.duration * SR)), SR);
+    const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start(0);
+    const out = await off.startRendering();
+    return { data: out.getChannelData(0), sr: SR, dur: buf.duration };
+  }
+  /** pitch every 25 ms: [{t, midi|null, rms}] */
+  async function frames(d, prog) {
+    const { data, sr } = d, W = 1024, hop = Math.round(sr * 0.025);
+    const n = Math.max(0, Math.floor((data.length - W) / hop));
+    const rmsA = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let s = 0; const o = i * hop;
+      for (let j = 0; j < W; j++) s += data[o + j] * data[o + j];
+      rmsA[i] = Math.sqrt(s / W);
+    }
+    const sorted = Array.from(rmsA).sort((a, b) => a - b);
+    const thr = Math.max(0.003, (sorted[Math.floor(n * 0.9)] || 0) * 0.12);   // quiet parts = silence, whatever the recording level
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      if (i % 300 === 0) { prog(i / n); await new Promise(r => setTimeout(r, 0)); }
+      let midi = null;
+      if (rmsA[i] > thr) {
+        const r = SF.pitch.detect(data.subarray(i * hop, i * hop + W), sr);
+        if (r && r.clarity > 0.8 && r.freq >= 65 && r.freq <= 1100) midi = M.freqToMidi(r.freq);
+      }
+      out.push({ t: (i * hop + W / 2) / sr, midi, rms: rmsA[i] });
+    }
+    prog(1);
+    return out;
+  }
+  /** taps (seconds) -> {period, t0 = time of the first beat}; missed or extra taps are tolerated */
+  function fitTaps(t) {
+    if (t.length < 8) return null;
+    const d = t.slice(1).map((x, i) => x - t[i]).filter(x => x > 0.2 && x < 2).sort((a, b) => a - b);
+    if (d.length < 4) return null;
+    const p0 = d[Math.floor(d.length / 2)];
+    const k = t.map(x => Math.round((x - t[0]) / p0));
+    const n = t.length, mk = k.reduce((a, b) => a + b) / n, mt = t.reduce((a, b) => a + b) / n;
+    let sxy = 0, sxx = 0; k.forEach((ki, i) => { sxy += (ki - mk) * (t[i] - mt); sxx += (ki - mk) ** 2; });
+    const period = sxx ? sxy / sxx : p0;
+    return { period, t0: mt - period * mk };
+  }
+  /** nudge the start (±0.15 beat) so that note beginnings fall on half beats */
+  function refineStart(fr, t0, spb) {
+    const on = [];
+    for (let i = 1; i < fr.length; i++) {
+      const a = fr[i - 1].midi, b = fr[i].midi;
+      if (b != null && (a == null || Math.abs(a - b) > 0.7)) on.push(fr[i].t);
+    }
+    if (on.length < 4) return t0;
+    let best = t0, bs = -Infinity;
+    for (let d = -0.15; d <= 0.1501; d += 0.01) {
+      const tt = t0 + d * spb;
+      const sc = on.reduce((s, x) => s + Math.cos(2 * Math.PI * ((x - tt) / spb) * 2), 0);
+      if (sc > bs) { bs = sc; best = tt; }
+    }
+    return best;
   }
 
   async function toggle() {
