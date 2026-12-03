@@ -311,10 +311,14 @@ window.SF = window.SF || {};
       <div id="k-score"></div>
       <div class="keypad noprint" id="k-kp" style="display:none"></div>
       <div class="kpiano noprint" id="k-pn" style="display:none"></div>
+      <div class="kselbar noprint" id="k-sel" style="display:none"></div>
       <div class="row noprint" style="margin:4px 0 12px">
         <button class="small" id="k-add">+ Mesure 4</button>
         <label class="row" style="font-size:14px"><input type="checkbox" id="k-kpon"> 🔢 Bokotra solfa (finday)</label>
         <label class="row" style="font-size:14px"><input type="checkbox" id="k-pnon"> 🎹 Klavie</label>
+        <button class="small" id="k-selon" title="Mifidy mesure hadika, hapetaka, hofafana…">▭ Hifidy mesure</button>
+        <button class="small" id="k-harm" title="Mamorona Alto, Ténor, Basse avy amin'ny Soprano">🎼 Harmonisation</button>
+        <button class="small" id="k-undo" title="Avereno ny asa farany (mesure / harmonisation)" disabled>↶ Avereno</button>
         <label class="row" style="font-size:14px">Mesure isaky ny andalana<select id="k-per">${[1, 2, 3, 4, 5, 6].map(p => `<option${p === sh.per ? ' selected' : ''}>${p}</option>`).join('')}</select></label>
       </div>
       <div class="card noprint"><div class="row">
@@ -414,11 +418,11 @@ window.SF = window.SF || {};
             if (i >= n) { h += '<div class="kmc"></div>'; continue; }
             if (ro) {
               const empty = isEmpty(sh.measures[i][v.id]);
-              h += `<div class="kmc${bars(i)}" data-m="${i}">` + sh.measures[i][v.id].map((b, bi) => (bi ? `<span class="ksep">${empty ? '' : T.seps[bi - 1]}</span>` : '') +
+              h += `<div class="kmc${bars(i)}" data-m="${i}" data-v="${v.id}">` + sh.measures[i][v.id].map((b, bi) => (bi ? `<span class="ksep">${empty ? '' : T.seps[bi - 1]}</span>` : '') +
                 `<span class="kbt kro" data-m="${i}" data-r="${v.id}" data-b="${bi}">${U.esc(empty ? '' : (b || '-'))}</span>`).join('') + '</div>';
               continue;
             }
-            h += `<div class="kmc${bars(i)}" data-m="${i}">` + sh.measures[i][v.id].map((b, bi) => (bi ? `<span class="ksep">${T.seps[bi - 1]}</span>` : '') +
+            h += `<div class="kmc${bars(i)}" data-m="${i}" data-v="${v.id}">` + sh.measures[i][v.id].map((b, bi) => (bi ? `<span class="ksep">${T.seps[bi - 1]}</span>` : '') +
               `<input class="kbt" data-m="${i}" data-r="${v.id}" data-b="${bi}"${kpOn() ? ' inputmode="none"' : ''} value="${U.esc(b)}" placeholder="-" aria-label="${v.name} mesure ${i + 1} temps ${bi + 1}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">`).join('') + '</div>';
           }
         } else {
@@ -427,8 +431,8 @@ window.SF = window.SF || {};
           h += `<div class="klab${solo ? ' ksolo' : ''}">${ro ? '' : l.name}</div>`;
           for (let i = s; i < s + per; i++) {
             if (i >= n) { h += '<div class="klyr"></div>'; continue; }
-            if (ro) { h += `<div class="klyr${solo ? ' ksolo' : ''}${bars(i)}" data-m="${i}">` + sh.measures[i][l.id].map(t => `<span class="kly kro">${U.esc(t)}</span>`).join('') + '</div>'; continue; }
-            h += `<div class="klyr${solo ? ' ksolo' : ''}${bars(i)}" data-m="${i}">` + sh.measures[i][l.id].map((t, bi) =>
+            if (ro) { h += `<div class="klyr${solo ? ' ksolo' : ''}${bars(i)}" data-m="${i}" data-lr="${l.id}">` + sh.measures[i][l.id].map(t => `<span class="kly kro">${U.esc(t)}</span>`).join('') + '</div>'; continue; }
+            h += `<div class="klyr${solo ? ' ksolo' : ''}${bars(i)}" data-m="${i}" data-lr="${l.id}">` + sh.measures[i][l.id].map((t, bi) =>
               `<input class="kly" data-m="${i}" data-l="${l.id}" data-b="${bi}" value="${U.esc(t)}" aria-label="${l.name} mesure ${i + 1} temps ${bi + 1}" autocomplete="off" spellcheck="false">`).join('') + '</div>';
           }
         }
@@ -437,6 +441,7 @@ window.SF = window.SF || {};
     }
     U.$('#k-score', el).innerHTML = h;
     if (!ro) U.$$('.kbt', el).forEach(i => { checkBeat(i); fitBeat(i); });
+    if (!ro) selPaint();
     actM = actB = -1;
   }
   function focusBeat(r, m, b) {
@@ -444,7 +449,7 @@ window.SF = window.SF || {};
     const e = U.$(`.kbt[data-r="${r}"][data-m="${m}"][data-b="${b}"]`, el);
     if (e) { e.focus(); e.select(); }
   }
-  function switchSheet(id) { stop(); data.cur = id; sh = data.sheets[id]; SF.store.set('takelaka', data); page(); }
+  function switchSheet(id) { stop(); undoStack.length = 0; sel = null; data.cur = id; sh = data.sheets[id]; SF.store.set('takelaka', data); page(); }
   function solfaText() {
     const T = TS[sh.ts], n = sh.measures.length, per = sh.per, L = [];
     L.push(`${sh.title}   Dô dia ${sh.key}   ${sh.ts}`); if (sh.mood || sh.author) L.push([sh.mood, sh.author].filter(Boolean).join('   —   ')); L.push('');
@@ -1111,6 +1116,337 @@ window.SF = window.SF || {};
     pnUp(pnLo(pnVoice()) + k);
   });
 
+  // ---------- undo for measure operations and the harmoniser ----------
+  const undoStack = [];
+  function snap() { undoStack.push(JSON.stringify(sh.measures)); if (undoStack.length > 20) undoStack.shift(); undoBtn(); }
+  function undoBtn() { const b = el && !ro && U.$('#k-undo', el); if (b) b.disabled = !undoStack.length; }
+  function undo() {
+    if (!undoStack.length) return;
+    stop(); sh.measures = JSON.parse(undoStack.pop()); score(); save(); undoBtn(); U.toast('↶ Naverina');
+  }
+
+  // ---------- ▭ selecting measures: copy, cut, paste, duplicate, clear, delete ----------
+  let selMode = false, sel = null;
+  const selScope = { v: { Solo: true, S: true, A: true, T: true, B: true }, lyr: true, mk: false };
+  const scopeVoices = () => VOICES.map(v => v.id).filter(id => selScope.v[id]);
+  const fitN = (arr, n) => Array.from({ length: n }, (_, i) => String((arr || [])[i] || ''));
+  function selBind() {
+    U.$('#k-selon', el).onclick = () => { selMode = !selMode; sel = null; selUi(); };
+    U.$('#k-undo', el).onclick = undo; undoBtn();
+    U.$('#k-harm', el).onclick = harmDialog;
+    selUi();
+  }
+  function selInfo() {
+    const i = U.$('#ks-info', el); if (!i) return;
+    i.textContent = sel ? `Mesure ${sel.a + 1}${sel.b > sel.a ? '–' + (sel.b + 1) : ''} voafidy${sel.done ? '' : ' — tsindrio mesure hafa raha hanitatra'}`
+      : "Tsindrio ny laharan'ny mesure hofidiana (mesure faharoa = mesure maromaro)";
+  }
+  function selUi() {
+    const bar = U.$('#k-sel', el), btn = U.$('#k-selon', el); if (!bar) return;
+    btn.classList.toggle('pri', selMode);
+    bar.style.display = selMode ? '' : 'none';
+    if (selMode) {
+      bar.innerHTML = `
+        <div class="row"><b id="ks-info" style="font-size:14px"></b><span class="grow"></span><button class="small" id="ks-x" title="Hidio">✖</button></div>
+        <div class="row ksc">${VOICES.map(v => `<label class="row"><input type="checkbox" data-sv="${v.id}"${selScope.v[v.id] ? ' checked' : ''}> ${v.id}</label>`).join('')}
+          <label class="row"><input type="checkbox" id="ks-lyr"${selScope.lyr ? ' checked' : ''}> Tononkira</label>
+          <label class="row"><input type="checkbox" id="ks-mk"${selScope.mk ? ' checked' : ''}> Marika</label></div>
+        <div class="row ksb">
+          <button class="small" id="ks-copy">📋 Adikao</button><button class="small" id="ks-cut">✂ Tapaho</button>
+          <button class="small" id="ks-paste">📥 Apetaho</button><button class="small" id="ks-dup">⧉ Avereno indroa</button>
+          <button class="small" id="ks-clear">⌫ Fafao ny feo</button><button class="small" id="ks-del">🗑 Esory ny mesure</button></div>`;
+      const $ = q => U.$(q, bar);
+      $('#ks-x').onclick = () => { selMode = false; sel = null; selUi(); };
+      bar.onchange = e => {
+        const t = e.target;
+        if (t.dataset.sv) selScope.v[t.dataset.sv] = t.checked;
+        if (t.id === 'ks-lyr') selScope.lyr = t.checked;
+        if (t.id === 'ks-mk') selScope.mk = t.checked;
+        selPaint();
+      };
+      $('#ks-copy').onclick = () => selCopy();
+      $('#ks-cut').onclick = () => { if (selCopy()) selClear(); };
+      $('#ks-paste').onclick = selPaste;
+      $('#ks-dup').onclick = selDup;
+      $('#ks-clear').onclick = selClear;
+      $('#ks-del').onclick = selDelete;
+      selInfo();
+    }
+    selPaint();
+  }
+  function selTap(i) {
+    if (!sel || sel.done) sel = { a: i, b: i, first: i, done: false };
+    else sel = { a: Math.min(sel.first, i), b: Math.max(sel.first, i), first: sel.first, done: true };
+    selInfo(); selPaint();
+  }
+  function selPaint() {
+    if (!el || ro) return;
+    U.$$('.ksel', el).forEach(e => e.classList.remove('ksel'));
+    if (!selMode || !sel) return;
+    for (let i = sel.a; i <= sel.b; i++) {
+      U.$$(`.kmh[data-m="${i}"]`, el).forEach(e => e.classList.add('ksel'));
+      scopeVoices().forEach(v => U.$$(`.kmc[data-m="${i}"][data-v="${v}"]`, el).forEach(e => e.classList.add('ksel')));
+      if (selScope.lyr) U.$$(`.klyr[data-m="${i}"]`, el).forEach(e => e.classList.add('ksel'));
+    }
+  }
+  const needSel = () => { if (sel) return true; U.toast('Fidio aloha ny mesure (tsindrio ny laharany).'); return false; };
+  function selCopy() {
+    if (!needSel()) return false;
+    const voices = scopeVoices(), n = nB();
+    const clip = { n, voices, lyr: selScope.lyr, mk: selScope.mk, ms: [] };
+    for (let i = sel.a; i <= sel.b; i++) {
+      const m = sh.measures[i], o = {};
+      voices.forEach(v => o[v] = m[v].slice());
+      if (clip.lyr) LYR.forEach(l => o[l.id] = m[l.id].slice());
+      if (clip.mk) o.mk = JSON.parse(JSON.stringify(m.mk || {}));
+      clip.ms.push(o);
+    }
+    SF.store.set('takelakaClip', clip);
+    U.toast(`📋 Mesure ${clip.ms.length} voadika`);
+    return true;
+  }
+  function selPaste() {
+    if (!needSel()) return;
+    const clip = SF.store.get('takelakaClip', null);
+    if (!clip || !clip.ms || !clip.ms.length) { U.toast('Mbola tsy misy voadika.'); return; }
+    const n = nB(), dst = scopeVoices();
+    // one copied voice into one other chosen voice (e.g. Soprano → Solo)
+    const map = clip.voices.length === 1 && dst.length === 1 ? { [clip.voices[0]]: dst[0] } : Object.fromEntries(clip.voices.map(v => [v, v]));
+    snap(); stop();
+    clip.ms.forEach((cm, k) => {
+      const idx = sel.a + k;
+      while (sh.measures.length <= idx) sh.measures.push(blank(n));
+      const m = sh.measures[idx];
+      Object.keys(map).forEach(v => { if (cm[v]) m[map[v]] = fitN(cm[v], n).map(normOct); });
+      if (clip.lyr) LYR.forEach(l => { if (cm[l.id]) m[l.id] = fitN(cm[l.id], n); });
+      if (clip.mk) m.mk = cleanMk(cm.mk);
+    });
+    sel = { a: sel.a, b: sel.a + clip.ms.length - 1, first: sel.a, done: true };
+    score(); save(); selInfo();
+    U.toast(`📥 Mesure ${clip.ms.length} napetaka${clip.n !== n ? ` (temps ${clip.n} → ${n})` : ''}`);
+  }
+  function selDup() {
+    if (!needSel()) return;
+    snap(); stop();
+    const copies = JSON.parse(JSON.stringify(sh.measures.slice(sel.a, sel.b + 1)));
+    sh.measures.splice(sel.b + 1, 0, ...copies);
+    score(); save();
+    U.toast(`⧉ Mesure ${copies.length} naverina aorian'ny mesure ${sel.b + 1}`);
+  }
+  function selClear() {
+    if (!needSel()) return;
+    snap(); stop();
+    const n = nB();
+    for (let i = sel.a; i <= sel.b; i++) {
+      const m = sh.measures[i];
+      scopeVoices().forEach(v => m[v] = Array(n).fill(''));
+      if (selScope.lyr) LYR.forEach(l => m[l.id] = Array(n).fill(''));
+      if (selScope.mk) m.mk = {};
+    }
+    score(); save();
+  }
+  function selDelete() {
+    if (!needSel()) return;
+    const k = sel.b - sel.a + 1;
+    if (!confirm(`Hesorina tanteraka ve ny mesure ${sel.a + 1}${k > 1 ? '–' + (sel.b + 1) : ''} (feo rehetra, tononkira, marika)?`)) return;
+    snap(); stop();
+    sh.measures.splice(sel.a, k);
+    if (!sh.measures.length) sh.measures.push(blank(nB()));
+    sel = null; score(); save(); selInfo();
+  }
+  // computer shortcuts while selecting: Ctrl+C / Ctrl+X / Ctrl+V / Delete
+  document.addEventListener('keydown', e => {
+    if (ro || el !== elW || !selMode || !elW.classList.contains('on')) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) return;
+    const k = (e.key || '').toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (mod && k === 'c') { e.preventDefault(); selCopy(); }
+    else if (mod && k === 'x') { e.preventDefault(); if (selCopy()) selClear(); }
+    else if (mod && k === 'v') { e.preventDefault(); selPaste(); }
+    else if (k === 'delete') { e.preventDefault(); selClear(); }
+  });
+
+  // ---------- 🎼 automatic harmonisation: Alto, Tenor, Bass from the Soprano (or Solo) ----------
+  // 1. chords: one per slot (beat / half measure / measure), chosen with a Viterbi search over the diatonic chords
+  //    (must contain the melody note; usual progressions T→S→D→T; start and end on the tonic, dominant before the end).
+  // 2. voicing: every candidate position of A, T, B inside the singers' ranges (sounding MIDI; hard limits and a
+  //    comfortable zone), complete chords, spacing ≤ an octave, no crossing; then a second Viterbi for smooth voice
+  //    leading (small steps, no parallel fifths/octaves). 3. written with the rhythm of the melody, so the lyrics fit.
+  const VRANGE = { A: [55, 72, 57, 69], T: [48, 67, 50, 64], B: [41, 60, 43, 59] };   // hard low, hard high, comfortable low, high
+  const CHORDS = {
+    maj: [{ n: 'I', pc: [0, 4, 7], f: 'T', c: 0 }, { n: 'ii', pc: [2, 5, 9], f: 'S', c: .7 }, { n: 'iii', pc: [4, 7, 11], f: 'T', c: 1.6 },
+      { n: 'IV', pc: [5, 9, 0], f: 'S', c: .2 }, { n: 'V', pc: [7, 11, 2], f: 'D', c: .2 }, { n: 'V7', pc: [7, 11, 2, 5], f: 'D', c: .9 },
+      { n: 'vi', pc: [9, 0, 4], f: 'T', c: .7 }],
+    min: [{ n: 'i', pc: [9, 0, 4], f: 'T', c: 0 }, { n: 'III', pc: [0, 4, 7], f: 'T', c: 1.2 }, { n: 'iv', pc: [2, 5, 9], f: 'S', c: .2 },
+      { n: 'V', pc: [4, 8, 11], f: 'D', c: .2 }, { n: 'V7', pc: [4, 8, 11, 2], f: 'D', c: .9 }, { n: 'VI', pc: [5, 9, 0], f: 'S', c: .6 },
+      { n: 'VII', pc: [7, 11, 2], f: 'D', c: 1.2 }]
+  };
+  const FT = { T: { T: .5, S: 0, D: .1 }, S: { T: .4, S: .3, D: 0 }, D: { T: 0, S: 1.6, D: .3 } };
+  const pcOf = x => ((x % 12) + 12) % 12;
+  function melodyOf(src, a, b) {          // [{t, d, midi}] in beats from measure a (sounding)
+    const n = nB(), base = M.doMidi(sh.key) + 12 * sh.voices[src].oct, out = []; let last = null;
+    for (let mi = a; mi <= b; mi++) {
+      const arr = sh.measures[mi][src];
+      if (isEmpty(arr)) { last = null; continue; }
+      arr.forEach((bs, bi) => parseBeat(bs).ev.forEach(e => {
+        const t = (mi - a) * n + bi + e.t;
+        if (e.k === 'note') { last = { t, d: e.d, midi: base + e.semi }; out.push(last); }
+        else if (e.k === 'hold') { if (last && Math.abs(last.t + last.d - t) < 1e-6) last.d += e.d; }
+        else last = null;
+      }));
+    }
+    return out;
+  }
+  function harmonize(o) {
+    const n = nB(), R = o.R, nSlots = Math.round((o.b - o.a + 1) * n / R), doM = M.doMidi(sh.key);
+    const mel = melodyOf(o.src, o.a, o.b);
+    if (!mel.length) return { err: "Tsy misy feo ao amin'ny " + o.src + ' amin\'ireo mesure ireo.' };
+    // melody note and onsets of each slot
+    const slots = Array.from({ length: nSlots }, (_, k) => {
+      const t0 = k * R, t1 = t0 + R;
+      const cover = mel.find(x => x.t <= t0 + 1e-6 && t0 < x.t + x.d - 1e-6) || mel.find(x => x.t >= t0 && x.t < t1);
+      const inside = mel.filter(x => x.t < t1 - 1e-6 && x.t + x.d > t0 + 1e-6);   // every melody note heard in this slot
+      return { s: cover ? cover.midi : null, sEnd: inside.length ? inside[inside.length - 1].midi : null, low: inside.length ? Math.min(...inside.map(x => x.midi)) : null,
+        onset: mel.some(x => x.t >= t0 - 1e-6 && x.t < t1 - 1e-6) };
+    });
+    const mode = o.mode !== 'auto' ? o.mode : (pcOf(mel[mel.length - 1].midi - doM) === 9 ? 'min' : 'maj');
+    const C = CHORDS[mode];
+    const idx = slots.map((x, k) => x.s != null ? k : -1).filter(k => k >= 0);
+    // --- chords (Viterbi)
+    let V = [], back = [];
+    idx.forEach((k, q) => {
+      const sl = slots[k], pc = pcOf(sl.s - doM), last = q === idx.length - 1, pen = q === idx.length - 2;
+      const unit = C.map(ch => ch.c + (ch.pc.includes(pc) ? 0 : 6) + (last ? (ch === C[0] ? 0 : 5) : 0) + (pen ? (ch.f === 'D' ? -0.6 : 0.4) : 0) + (q === 0 ? (ch === C[0] ? 0 : 1.2) : 0));
+      if (q === 0) { V = unit.slice(); back.push(C.map(() => -1)); return; }
+      const hold = !sl.onset && slots[idx[q - 1]].s === sl.s && idx[q - 1] === k - 1;
+      const nv = [], bk = [];
+      C.forEach((cj, j) => {
+        let best = Infinity, bi = 0;
+        C.forEach((ci, i) => {
+          const tr = hold ? (i === j ? 0 : 99) : FT[ci.f][cj.f] + (i === j ? .4 : 0) + (ci.n === 'V7' && cj.f !== 'T' ? 1 : 0);
+          if (V[i] + tr < best) { best = V[i] + tr; bi = i; }
+        });
+        nv.push(best + unit[j]); bk.push(bi);
+      });
+      V = nv; back.push(bk);
+    });
+    const chordAt = new Array(idx.length);
+    let j = V.indexOf(Math.min(...V));
+    for (let q = idx.length - 1; q >= 0; q--) { chordAt[q] = C[j]; j = back[q][j]; }
+    // --- voicings
+    const cands = (v, pcs) => { const r = []; for (let m = VRANGE[v][0]; m <= VRANGE[v][1]; m++) if (pcs.includes(pcOf(m - doM))) r.push(m); return r; };
+    const tess = (v, m) => Math.max(0, VRANGE[v][2] - m, m - VRANGE[v][3]) * 0.5;
+    const voicings = (ch, s, sEnd, low) => {
+      const out = [], root = ch.pc[0], third = ch.pc[1], fifth = ch.pc[2], sev = ch.pc[3];
+      for (const B of cands('B', ch.pc)) {
+        const bp = pcOf(B - doM), inv = bp === root ? 0 : bp === third ? 1.2 : bp === sev ? 2.5 : 3;
+        for (const T of cands('T', ch.pc)) {
+          if (T < B || T - B > 19) continue;
+          for (const A of cands('A', ch.pc)) {
+            if (A < T || A > s || s - A > 12 || A - T > 12) continue;
+            const ps = [s, A, T, B].map(m => pcOf(m - doM));
+            if (!ps.includes(root) || !ps.includes(third)) continue;
+            let c = inv + tess('A', A) + tess('T', T) + tess('B', B) + (A > low ? 3 : 0);   // melody notes inside the slot stay above the alto
+            if (!ps.includes(fifth)) c += 0.6;
+            if (sev != null && !ps.includes(sev)) c += 0.8;
+            if (ps.filter(p => p === third).length > 1) c += 1.2;
+            out.push({ A, T, B, s, sEnd, c });
+          }
+        }
+      }
+      return out;
+    };
+    const PAIRS = [['s', 'A'], ['s', 'T'], ['s', 'B'], ['A', 'T'], ['A', 'B'], ['T', 'B']];
+    const move = (p, x) => {
+      let c = Math.abs(x.A - p.A) * .25 + Math.abs(x.T - p.T) * .25 + Math.abs(x.B - p.B) * .12;
+      if (Math.abs(x.A - p.A) > 5) c += 1; if (Math.abs(x.T - p.T) > 5) c += 1; if (Math.abs(x.B - p.B) > 9) c += .8;
+      const prev = Object.assign({}, p, { s: p.sEnd });   // the melody may have moved inside the previous slot
+      for (const [u, w] of PAIRS) {
+        const i0 = pcOf(prev[u] - prev[w]), i1 = pcOf(x[u] - x[w]);
+        if ((i0 === 0 || i0 === 7) && i0 === i1 && prev[u] !== x[u] && (x[u] - prev[u]) * (x[w] - prev[w]) > 0) c += 25;
+      }
+      return c;
+    };
+    const vs = idx.map((k, q) => voicings(chordAt[q], slots[k].s, slots[k].sEnd, slots[k].low));
+    if (vs.some(l => !l.length)) return { err: "Avo na ambany loatra ny feo sasany ka tsy hita ny fandaharana mety. Andramo Solo/Soprano hafa na ovay ny «Dô dia»." };
+    let W = vs[0].map(x => x.c), bk2 = [vs[0].map(() => -1)];
+    for (let q = 1; q < vs.length; q++) {
+      const nw = [], bb = [];
+      vs[q].forEach(x => {
+        let best = Infinity, bi = 0;
+        vs[q - 1].forEach((p, i) => { const c = W[i] + move(p, x); if (c < best) { best = c; bi = i; } });
+        nw.push(best + x.c); bb.push(bi);
+      });
+      W = nw; bk2.push(bb);
+    }
+    const pick = new Array(vs.length);
+    let jj = W.indexOf(Math.min(...W));
+    for (let q = vs.length - 1; q >= 0; q--) { pick[q] = vs[q][jj]; jj = bk2[q][jj]; }
+    const bySlot = {}; idx.forEach((k, q) => bySlot[k] = { v: pick[q], ch: chordAt[q] });
+    // --- write, with the rhythm of the melody
+    const name = (v, midi) => normOct(M.relToName(midi - doM - 12 * sh.voices[v].oct)).replace(/^ta/, 'te');
+    const replaceNotes = (str, fn) => {
+      let out = '', i = 0, k = 0;
+      while (i < str.length) {
+        const c = str[i].toLowerCase();
+        if ('drmfslt'.includes(c)) {
+          let j2 = i + 1; const n2 = (str[j2] || '').toLowerCase();
+          if (n2 && 'aeio'.includes(n2) && SEMI[c + n2] !== undefined) j2++;
+          while (j2 < str.length && "',_‚₁₂¹²’".includes(str[j2])) j2++;
+          out += fn(k++); i = j2;
+        } else { out += str[i]; i++; }
+      }
+      return out;
+    };
+    let written = 0;
+    o.targets.forEach(v => {
+      for (let mi = o.a; mi <= o.b; mi++) {
+        const m = sh.measures[mi];
+        if (o.keep && !isEmpty(m[v])) continue;
+        const src = m[o.src];
+        if (isEmpty(src)) { m[v] = Array(n).fill(''); continue; }
+        m[v] = src.map((bs, bi) => {
+          const times = parseBeat(bs).ev.filter(e => e.k === 'note').map(e => (mi - o.a) * n + bi + e.t);
+          return replaceNotes(bs, k => { const sl = bySlot[Math.floor(times[k] / R + 1e-9)]; return sl ? name(v, sl.v[v]) : 'x'; });
+        });
+        written++;
+      }
+    });
+    const chords = idx.map(k => bySlot[k].ch.n);
+    return { written, mode, chords: chords.filter((c, q) => q === 0 || c !== chords[q - 1] || !slots[idx[q]].onset) };
+  }
+  function harmDialog() {
+    if (ro) return;
+    const N = sh.measures.length, n = nB();
+    const src0 = sh.measures.some(m => !isEmpty(m.S)) ? 'S' : 'Solo';
+    U.modal(`<h3>🎼 Harmonisation ho azy</h3>
+      <p class="muted">Mamorona Alto, Ténor ary Basse avy amin'ny feo iray, mifanaraka amin'ny akôrda sy ny fetran'ny feon'olombelona.
+        Gadona mitovy amin'ilay feo no arahina, ka mety amin'ny tononkira. Azonao ovaina avy eo; <b>↶ Avereno</b> raha tsy tianao.</p>
+      <label class="f">Avy amin'ny feo<select id="h-src"><option value="S"${src0 === 'S' ? ' selected' : ''}>Soprano</option><option value="Solo"${src0 === 'Solo' ? ' selected' : ''}>Solo</option></select></label>
+      <div class="row" style="margin:8px 0">Hamorona:
+        <label class="row"><input type="checkbox" data-ht="A" checked> Alto</label>
+        <label class="row"><input type="checkbox" data-ht="T" checked> Ténor</label>
+        <label class="row"><input type="checkbox" data-ht="B" checked> Basse</label></div>
+      <div class="row" style="margin:8px 0"><label class="f">Mesure<input type="number" id="h-a" min="1" max="${N}" value="1" style="width:64px"></label>
+        <label class="f">hatramin'ny<input type="number" id="h-b" min="1" max="${N}" value="${N}" style="width:64px"></label></div>
+      <label class="f">Fiovan'ny akôrda<select id="h-r"><option value="1">isaky ny temps</option>${n % 2 === 0 && n > 2 ? `<option value="${n / 2}">isaky ny tapaky ny mesure</option>` : ''}<option value="${n}">isaky ny mesure</option></select></label>
+      <label class="f">Mode<select id="h-mode"><option value="auto">Ho azy</option><option value="maj">Majeur (miafara amin'ny dô)</option><option value="min">Mineur (miafara amin'ny lâ)</option></select></label>
+      <label class="row" style="margin:8px 0"><input type="checkbox" id="h-keep" checked> Avelao tsy kitihina ny mesure efa misy feo</label>
+      <div class="row"><button class="pri" id="h-ok">🎼 Amboary</button><button onclick="SF.ui.closeModal()">Aoka ihany</button></div>
+      <div id="h-msg" class="muted" style="margin-top:8px"></div>`, m => {
+      U.$('#h-ok', m).onclick = () => {
+        const a = Math.max(1, Math.min(N, +U.$('#h-a', m).value || 1)) - 1, b = Math.max(a + 1, Math.min(N, +U.$('#h-b', m).value || N)) - 1;
+        const targets = U.$$('[data-ht]', m).filter(c => c.checked).map(c => c.dataset.ht);
+        if (!targets.length) { U.$('#h-msg', m).textContent = 'Misafidiana feo iray farafahakeliny.'; return; }
+        const before = JSON.stringify(sh.measures);
+        const r = harmonize({ src: U.$('#h-src', m).value, targets, a, b, R: +U.$('#h-r', m).value, mode: U.$('#h-mode', m).value, keep: U.$('#h-keep', m).checked });
+        if (r.err) { sh.measures = JSON.parse(before); U.$('#h-msg', m).textContent = r.err; return; }
+        undoStack.push(before); if (undoStack.length > 20) undoStack.shift();
+        stop(); score(); save(); undoBtn(); U.closeModal();
+        U.toast(`🎼 Vita (${r.mode === 'min' ? 'mineur' : 'majeur'}): ${r.chords.slice(0, 12).join(' ')}${r.chords.length > 12 ? ' …' : ''}`, 6000);
+      };
+    });
+  }
+
   function bindMixer() {
     const mix = U.$('#k-mix', el);
     mix.oninput = e => {
@@ -1194,6 +1530,8 @@ window.SF = window.SF || {};
       }
     };
     sc.onclick = e => {
+      const hd = e.target.closest('.kmh[data-m]');
+      if (selMode && hd && !e.target.closest('[data-mk],[data-ins],[data-del]')) { selTap(+hd.dataset.m); return; }
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.mk != null) { markDialog(+b.dataset.mk); return; }
       if (b.dataset.play != null) { $('#k-from').value = +b.dataset.play + 1; play(); }
@@ -1273,5 +1611,6 @@ window.SF = window.SF || {};
     };
     keypadBind();
     pianoBind();
+    selBind();
   }
 })(window.SF);
