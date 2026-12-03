@@ -7,7 +7,7 @@ window.SF = window.SF || {};
   function ensure() {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
-      ctx = new AC();
+      try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { ctx = new AC(); }
       master = ctx.createGain();
       master.gain.value = 0.8;
       const comp = ctx.createDynamicsCompressor();
@@ -19,6 +19,12 @@ window.SF = window.SF || {};
   }
 
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+  /** seconds between «played» and «heard» (phone output delay; large on many Android phones) */
+  function outLat() {
+    ensure();
+    const l = (ctx.outputLatency || 0) > 0 ? ctx.outputLatency : (ctx.baseLatency || 0);
+    return Math.min(0.5, Math.max(0, l || 0));
+  }
 
   /** Play one note. inst: 'piano' | 'organ' | 'voice' */
   function note(midi, when, dur, opts) {
@@ -136,7 +142,7 @@ window.SF = window.SF || {};
     }
     function tick() {
       if (stopped) return;
-      const b = from + (ctx.currentTime - t0) / spb;
+      const b = from + (ctx.currentTime - outLat() - t0) / spb;   // the beat being heard now
       if (opts.onTick) opts.onTick(b);
       if (b >= end + 0.05) { finish(); return; }
       raf = requestAnimationFrame(tick);
@@ -153,6 +159,7 @@ window.SF = window.SF || {};
     return {
       t0: t0, spb: spb, end: end,
       beatAt: time => from + (time - t0) / spb,
+      heardBeatAt: time => from + (time - outLat() - t0) / spb,
       stop: function () {
         bus.gain.cancelScheduledValues(ctx.currentTime);
         bus.gain.setValueAtTime(bus.gain.value, ctx.currentTime);
@@ -164,7 +171,7 @@ window.SF = window.SF || {};
   }
 
   SF.audio = {
-    ensure, note, click, seq, playKey, play, mtof,
+    ensure, note, click, seq, playKey, play, mtof, outLat,
     get ctx() { return ensure(); },
     now: () => ensure().currentTime
   };

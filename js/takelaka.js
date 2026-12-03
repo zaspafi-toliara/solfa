@@ -46,7 +46,7 @@ window.SF = window.SF || {};
   const SEMI = { d: 0, di: 1, ra: 1, r: 2, re: 2, ri: 3, ma: 3, me: 3, m: 4, f: 5, fi: 6, fe: 6, s: 7, si: 8, se: 8, lo: 8, l: 9, le: 10, li: 10, ta: 10, te: 10, t: 11 };
 
   let el, data, sh, ctrl = null, userStop = false, actM = -1, actB = -1;
-  let ro = false, elW = null, elR = null;     // ro = read-only «Hira» page; elW / elR = the two page elements
+  let ro = false, elW = null, elR = null, lastPlay = null;     // ro = read-only «Hira» page; elW / elR = the two page elements
 
   // ---------- storage ----------
   const blank = n => { const m = { mk: {} }; VOICES.forEach(v => m[v.id] = Array(n).fill('')); LYR.forEach(l => m[l.id] = Array(n).fill('')); return m; };
@@ -216,20 +216,21 @@ window.SF = window.SF || {};
     let seq;
     if (!custom && U.$('#k-rep', el).checked) seq = perfOrder();
     else { seq = []; for (let i = from; i <= to; i++) seq.push(i); }
+    lastPlay = events(seq);
     ctrl = A.play({
-      events: events(seq),
+      events: lastPlay,
       tempo: sh.tempo * (ro ? (sh.speed || 1) : 1) / T.unit, beatsPerMeasure: n,
       countIn: U.$('#k-count', el).checked ? n : 0,
       metronome: U.$('#k-metro', el).checked,
       voiceVol: VOICES.map(v => sh.voices[v.id].on ? sh.voices[v.id].vol : 0),
       from: 0, minLength: warp(fermList(seq), seq.length * n),
-      onTick: w => { const F = fermList(seq), b = w < 0 ? w : unwarp(F, w), p = Math.floor(b / n); b < 0 || p >= seq.length ? setActive(-1, -1) : setActive(seq[p], Math.floor(b % n)); },
+      onTick: w => { pnGuide(w < 0 ? null : w); const F = fermList(seq), b = w < 0 ? w : unwarp(F, w), p = Math.floor(b / n); b < 0 || p >= seq.length ? setActive(-1, -1) : setActive(seq[p], Math.floor(b % n)); },
       onEnd: () => { ctrl = null; setActive(-1, -1); playBtn(); if (!userStop && U.$('#k-loop', el) && U.$('#k-loop', el).checked) play(); }
     });
     playBtn();
   }
-  function stop() { userStop = true; if (ctrl) { const c = ctrl; ctrl = null; c.stop(); } setActive(-1, -1); playBtn(); }
-  function playBtn() { const b = el && U.$('#k-play', el); if (b) b.textContent = ctrl ? '▶ Averina' : '▶ Alefa'; }
+  function stop() { userStop = true; pnGuide(null); if (ctrl) { const c = ctrl; ctrl = null; c.stop(); } setActive(-1, -1); playBtn(); }
+  function playBtn() { const b = el && U.$('#k-play', el); if (b) b.textContent = ctrl ? '▶ Averina' : '▶ Alefa'; const q = el && U.$('#pn-play', el); if (q) q.textContent = ctrl ? '■' : '▶'; }
   function setActive(mi, bi) {
     if (mi === actM && bi === actB) return;
     if (mi !== actM) {
@@ -522,6 +523,7 @@ window.SF = window.SF || {};
   SF.takelaka = { addVoiceCells, sheetList, VOICES, tsBeats: ts => (TS[ts] || TS['4/4']).n };
 
   // ---------- PDF (jsPDF, loaded only when needed; stored in js/vendor so it works offline) ----------
+  const WATERMARK = 'ZA SPaFi Toliara';   // printed on every page of the PDF
   let pdfLib = null;
   function loadPdfLib() {
     if (window.jspdf) return Promise.resolve(window.jspdf.jsPDF);
@@ -679,6 +681,14 @@ window.SF = window.SF || {};
     for (let p = 1; p <= np; p++) {
       doc.setPage(p); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(130);
       doc.text(`${sh.title || ''}  —  ${p}/${np}`, PW / 2, PH - 8, { align: 'center' });
+      // watermark of the choir, pale and diagonal across the page
+      doc.saveGraphicsState();
+      if (doc.GState) doc.setGState(new doc.GState({ opacity: 0.09 }));
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(54); doc.setTextColor(doc.GState ? 30 : 235);
+      { const w = doc.getTextWidth(WATERMARK), c = Math.SQRT1_2, hgt = 54 * 0.3528 * 0.35;   // centre the rotated text on the page
+        doc.text(WATERMARK, PW / 2 - (w / 2) * c + hgt * c, PH / 2 + (w / 2) * c + hgt * c, { angle: 45 }); }
+      doc.restoreGraphicsState();
+      doc.setTextColor(0);
     }
     const name = (sh.title || 'hira').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') + '.pdf';
     const file = new File([doc.output('blob')], name, { type: 'application/pdf' });
@@ -876,7 +886,43 @@ window.SF = window.SF || {};
   // computer keyboard: Z S X D C V G B H N J M = lower octave, Q 2 W 3 E R 5 T 6 Y 7 U I = upper octave
   const KEYMAP = { z: 0, s: 1, x: 2, d: 3, c: 4, v: 5, g: 6, b: 7, h: 8, n: 9, j: 10, m: 11,
     q: 12, '2': 13, w: 14, '3': 15, e: 16, r: 17, '5': 18, t: 19, '6': 20, y: 21, '7': 22, u: 23, i: 24 };
-  const pn = { v: null, loBy: {}, rec: null, undo: null, down: new Set() };
+  const pn = { v: null, loBy: {}, rec: null, undo: null, down: new Set(), held: {}, guide: null };
+  const pnMode = () => SF.store.get('pianoMode', 'write');          // 'write' = writes notes · 'play' = only plays (chords allowed)
+  const pnLatMs = () => +SF.store.get('pianoLat', 0) || 0;           // extra correction, ms (phones that report their delay wrongly)
+  // light piano-like sound that starts at once and lasts while the key is held
+  function synthOn(r) {
+    const ctx = A.ensure(), t = ctx.currentTime;
+    const f = A.mtof(M.doMidi(sh.key) + 12 * sh.voices[pnVoice()].oct + r);
+    const g = ctx.createGain(), o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g2 = ctx.createGain();
+    o1.type = 'triangle'; o1.frequency.value = f; o2.type = 'sine'; o2.frequency.value = f * 2; g2.gain.value = 0.25;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.32, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.12, t + 0.6); g.gain.exponentialRampToValueAtTime(0.05, t + 4);
+    o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(ctx.destination);
+    o1.start(t); o2.start(t);
+    synthOff(r);
+    pn.held[r] = { g, o: [o1, o2] };
+  }
+  function synthOff(r) {
+    const h = pn.held[r]; if (!h) return;
+    delete pn.held[r];
+    const ctx = A.ensure(), t = ctx.currentTime;
+    h.g.gain.cancelScheduledValues(t); h.g.gain.setValueAtTime(Math.max(0.0001, h.g.gain.value), t);
+    h.g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    h.o.forEach(o => o.stop(t + 0.2));
+  }
+  /** the beat the player heard when pressing now (output delay + manual correction removed) */
+  const pnBeat = () => pn.rec.ctrl.heardBeatAt(A.now() - pnLatMs() / 1000);
+  /** during ▶ playback: light up the key of the followed voice */
+  function pnGuide(w) {
+    if (!pnOn() || !lastPlay) return;
+    const vi = VOICES.findIndex(v => v.id === pnVoice());
+    const e = w == null ? null : lastPlay.find(x => x.voice === vi && x.start <= w && w < x.start + x.dur);
+    const r = e ? Math.round(e.midi - M.doMidi(sh.key) - 12 * sh.voices[pnVoice()].oct) : null;
+    if (r === pn.guide) return;
+    if (pn.guide != null) { const k = pnKeyEl(pn.guide); if (k) k.classList.remove('guide'); }
+    pn.guide = r;
+    if (r != null) { const k = pnKeyEl(r); if (k) k.classList.add('guide'); }
+  }
   const pnLabel = r => normOct(M.relToName(r)).replace(/^ta/, 'te');
   const pnVoice = () => pn.v || (cur && cur.r) || 'S';
   const pnLo = v => pn.loBy[v] != null ? pn.loBy[v] : (v === 'B' ? -12 : 0);
@@ -906,13 +952,20 @@ window.SF = window.SF || {};
         <label class="f">Hafainganana<select id="pn-sp">${[1, 0.9, 0.8, 0.7, 0.6, 0.5].map(x => `<option value="${x}">${Math.round(x * 100)}%</option>`).join('')}</select></label>
         <label class="row"><input type="checkbox" id="pn-acc" checked> Feo hafa</label>
       </div>
+      <div class="row pnrow">
+        <label class="f">Fomba<select id="pn-mode"><option value="write">✍️ Manoratra</option><option value="play">🎵 Tendry fotsiny</option></select></label>
+        <label class="f" title="Raha mbola tara na aloha loatra ny feo voasoratra">Fanitsiana fahatarana<select id="pn-lat">${[-100, -50, 0, 50, 100, 150, 200, 250, 300].map(x => `<option value="${x}"${x === pnLatMs() ? ' selected' : ''}>${x > 0 ? '+' : ''}${x} ms</option>`).join('')}</select></label>
+        <span class="muted" style="font-size:12px">Fahatarana refesina amin'ity finday ity: ${Math.round(A.outLat() * 1000)} ms</span>
+      </div>
       <div class="kphint">Tsy mandrakitra: tsindrio ny klavie dia voasoratra ao amin'ny toerana voafidy ny feo. <b>⏺ Raketo</b>: isaina aloha mesure iray,
-        avy eo tendreo ny hira miaraka amin'ny métronome, ary <b>⏹ Vita</b> rehefa tapitra. Solosaina: <b>Z S X D C V G B H N J M</b> (octave ambany) sy <b>Q 2 W 3 E R 5 T 6 Y 7 U I</b> (octave ambony).</div>
+        avy eo tendreo ny hira miaraka amin'ny métronome, ary <b>⏹ Vita</b> rehefa tapitra. <b>🎵 Tendry fotsiny</b>: tsy manoratra na inona na inona; azo atao ny akôrda;
+        <b>▶</b> mamaky ny hira ary mirehitra ny klavie amin'ny feon'ny feo voafidy mba hanarahanao azy. Solosaina: <b>Z S X D C V G B H N J M</b> (octave ambany) sy <b>Q 2 W 3 E R 5 T 6 Y 7 U I</b> (octave ambony).</div>
       </details>
       <div class="row pnrow">
         <b id="pn-vname"></b>
         <button class="small" id="pn-dn" title="Octave ambany">◀ oct</button><button class="small" id="pn-up" title="Octave ambony">oct ▶</button>
-        <button class="pri" id="pn-rec">⏺ Raketo</button><button class="small" id="pn-undo" title="Avereno: fafao ny raketa farany"${pn.undo ? '' : ' disabled'}>↶</button>
+        <button class="small" id="pn-play" title="Alefaso / ajanony ny hira">▶</button>
+        <span id="pn-wr"><button class="pri" id="pn-rec">⏺ Raketo</button><button class="small" id="pn-undo" title="Avereno: fafao ny raketa farany"${pn.undo ? '' : ' disabled'}>↶</button></span>
         <span id="pn-st" class="muted"></span>
       </div>
       <div class="piano" id="pn-keys">${pianoKeys()}</div>`;
@@ -924,6 +977,11 @@ window.SF = window.SF || {};
     $('#pn-dn').onclick = () => { const v2 = pnVoice(); pn.loBy[v2] = Math.max(-24, pnLo(v2) - 12); keys(); };
     $('#pn-up').onclick = () => { const v2 = pnVoice(); pn.loBy[v2] = Math.min(12, pnLo(v2) + 12); keys(); };
     $('#pn-rec').onclick = () => pn.rec ? pnStop() : pnRecord();
+    const modeUi = () => { const m = pnMode(); $('#pn-mode').value = m; $('#pn-wr').style.display = m === 'write' ? '' : 'none'; };
+    modeUi();
+    $('#pn-mode').onchange = e => { pnAbort(); SF.store.set('pianoMode', e.target.value); modeUi(); };
+    $('#pn-lat').onchange = e => SF.store.set('pianoLat', +e.target.value);
+    $('#pn-play').onclick = () => { if (ctrl) stop(); else { pnAbort(); play(); } };
     $('#pn-undo').onclick = pnUndo;
     const kb = $('#pn-keys');
     kb.onpointerdown = e => {
@@ -933,16 +991,17 @@ window.SF = window.SF || {};
     };
     const up = e => { const k = e.target.closest('.pk'); if (k) pnUp(+k.dataset.r); };
     kb.onpointerup = up; kb.onpointercancel = up;
+    kb.onlostpointercapture = up;
   }
   function pnKeyEl(r) { return U.$(`#pn-keys .pk[data-r="${r}"]`, el); }
   function pnDown(r) {
     if (pn.down.has(r)) return;
     pn.down.add(r);
     const k = pnKeyEl(r); if (k) k.classList.add('on');
-    A.ensure();
-    A.note(M.doMidi(sh.key) + 12 * sh.voices[pnVoice()].oct + r, A.now() + 0.005, 0.6);
+    synthOn(r);
+    if (pnMode() === 'play') return;                     // 🎵 play only: nothing is written
     if (pn.rec) {
-      const b = pn.rec.ctrl.beatAt(A.now());
+      const b = pnBeat();
       if (pn.rec.cur) pn.rec.notes.push(Object.assign(pn.rec.cur, { b1: b }));
       pn.rec.cur = { r, b0: b };
       return;
@@ -957,8 +1016,9 @@ window.SF = window.SF || {};
   function pnUp(r) {
     pn.down.delete(r);
     const k = pnKeyEl(r); if (k) k.classList.remove('on');
+    synthOff(r);
     if (pn.rec && pn.rec.cur && pn.rec.cur.r === r) {
-      pn.rec.notes.push(Object.assign(pn.rec.cur, { b1: pn.rec.ctrl.beatAt(A.now()) }));
+      pn.rec.notes.push(Object.assign(pn.rec.cur, { b1: pnBeat() }));
       pn.rec.cur = null;
     }
   }
@@ -990,7 +1050,7 @@ window.SF = window.SF || {};
   function pnStop() {
     const r = pn.rec; if (!r) return;
     pn.rec = null;
-    const bEnd = r.ctrl.beatAt(A.now());
+    const bEnd = r.ctrl.heardBeatAt(A.now() - pnLatMs() / 1000);
     if (r.cur) r.notes.push(Object.assign(r.cur, { b1: bEnd }));
     r.ctrl.stop(); setActive(-1, -1);
     const btn = U.$('#pn-rec', el), st = U.$('#pn-st', el);
