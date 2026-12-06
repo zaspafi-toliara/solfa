@@ -230,3 +230,37 @@ input[type=search] { font: inherit; padding: 8px; border: 1px solid var(--line);
   padding: 8px; box-shadow: 0 -4px 16px rgba(0, 0, 0, .08); margin-top: 8px; }
 .kselbar .row { gap: 6px 10px; margin-bottom: 6px; font-size: 14px; }
 #k-selon.pri { color: #fff; }
+/* ---------- 📱 compact view (class kc on the page): 3 measures per line, folded menus ---------- */
+.kfold > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; list-style-position: inside; }
+.kmixf { background: #fff; border: 1px solid var(--line); border-radius: var(--r); padding: 4px 10px; margin: 0 0 10px; }
+.kmixf[open] { padding-bottom: 8px; }
+.kchips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 0 0 6px; font-size: 13px; }
+.kchip { min-height: 28px; padding: 2px 9px; border-radius: 14px; font: 600 12px var(--mono); background: #fff; border: 1px solid var(--line); color: var(--muted); }
+.kchip.on { background: var(--pri); border-color: var(--pri); color: #fff; }
+.kc .card { padding: 10px 12px; margin-bottom: 8px; }
+.kc .khead { margin: 2px 0 6px; gap: 6px; font-size: 13px; } .kc .khead .ktit b { font-size: 16px; } .kc .khead .ktit small { font-size: 11px; }
+.kc .ksys { border-radius: 8px; margin-bottom: 8px; }
+.kc .klab { font-size: 10px; padding: 0 2px; justify-content: center; }
+.kc .kmh { padding: 0 2px; min-height: 22px; gap: 0; }
+.kc .kmh .knum { font-size: 11px; min-height: 22px; padding: 0 3px; }
+.kc .kmh .kx { min-height: 22px; padding: 0 5px; font-size: 13px; }
+.kc .kbg { font-size: 10px; margin-left: 2px; } .kc .kbg.knu { font-size: 12px; }
+.kc .kferm { transform: scale(.8); top: -2px; }
+.kc .kbt { font-size: 13.5px; padding: 5px 0; min-height: 30px; border-radius: 3px; }
+.kc .kbt.kro { font-size: 13.5px; padding: 3px 0; min-height: 26px; }
+.kc .ksep { font-size: 11px; padding: 0; }
+.kc .kly { font-size: 11.5px; padding: 3px 0; min-height: 24px; }
+.kc .kly.kro { font-size: 11px; min-height: 20px; }
+.kc .kmc, .kc .klyr, .kc .kmh { border-left-width: 1.5px; }
+.kc .kmix { grid-template-columns: 1fr; gap: 4px; margin: 4px 0 0; }
+.kc .kvc { flex-wrap: nowrap; padding: 3px 8px; gap: 6px; border-left-width: 4px; }
+.kc .kvc > label { min-width: 78px; font-size: 13px; }
+.kc .kvc .ksub { width: auto; flex: 1; order: 2; gap: 6px; }
+.kc .kvc .ksub .kvl { display: none; }
+.kc .kvc .ksub select { min-height: 28px; font-size: 12px; padding: 2px; }
+.kc .kvc > button { order: 3; min-height: 28px; padding: 2px 8px; }
+.kphintd > summary { cursor: pointer; font-size: 13px; color: var(--muted); display: inline-block; margin: 0 0 4px 4px; }
+.kc #k-kp { padding: 6px; } .kc #k-kp .kp { gap: 4px; } .kc #k-kp .kp + .kp { margin-top: 4px; }
+.kc #k-kp button { min-height: 38px; font-size: 16px; }
+.kc #k-kp .kpcur { font-size: 13px; padding: 0 4px 2px; display: inline-block; }
+.kc #k-kp .kphintd:not([open]) { float: right; } .kc #k-kp .kphintd:not([open]) > summary { margin: 0 4px 0 0; }
