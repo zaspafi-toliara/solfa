@@ -3,7 +3,7 @@
  * App files: served from the phone first (opens at once, even with no or weak internet), then refreshed
  *   quietly in the background; when a file has changed the page is told, and the next opening uses it.
  * Shared songs (hira/): new list fetched when the network answers quickly, otherwise the saved copy. */
-const VERSION = 'solfa-v202612021055';
+const VERSION = 'solfa-v202612060945';
 const CORE = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './js/config.js', './js/auth.js', './js/music.js', './js/audio.js', './js/pitch.js', './js/staff.js', './js/lessons.js',
@@ -48,12 +48,13 @@ self.addEventListener('activate', e => {
 });
 
 let told = false;
-async function refresh(c, req, hit) {
+async function refresh(c, key, hit) {
   try {
-    const r = await fetch(req, { cache: 'no-cache' });
+    // fetch by URL: a navigation Request cannot be re-fetched with other options
+    const r = await fetch(key, { cache: 'no-cache' });
     if (!r.ok || r.type !== 'basic') return;
     const a = hit.headers.get('etag') || hit.headers.get('last-modified'), b = r.headers.get('etag') || r.headers.get('last-modified');
-    await c.put(req, r);
+    await c.put(key, r);
     if (a && b && a !== b && !told) {           // a file changed on the site: tell the open pages once
       told = true;
       (await self.clients.matchAll()).forEach(cl => cl.postMessage({ type: 'updated' }));
@@ -61,43 +62,49 @@ async function refresh(c, req, hit) {
   } catch (err) { }
 }
 const timeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+/** the saved app page, from any saved version (last resort when opening without internet) */
+async function savedPage() {
+  return (await caches.match('./index.html', { ignoreSearch: true })) || (await caches.match('./', { ignoreSearch: true }));
+}
 
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+  const nav = req.mode === 'navigate';
 
   // list of shared songs: network if it answers within 4 s, otherwise saved copy
   if (url.pathname.endsWith('/hira/index.json')) {
     e.respondWith((async () => {
       const c = await caches.open(VERSION);
       try {
-        const r = await timeout(fetch(req, { cache: 'no-cache' }), 4000);
+        const r = await timeout(fetch(req.url, { cache: 'no-cache' }), 4000);
         if (r.ok) { c.put('./hira/index.json', r.clone()); return r; }
       } catch (err) { }
-      return (await c.match('./hira/index.json')) || new Response('[]', { headers: { 'Content-Type': 'application/json' } });
-    })());
+      return (await caches.match('./hira/index.json')) || new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+    })().catch(() => new Response('[]', { headers: { 'Content-Type': 'application/json' } })));
     return;
   }
 
-  // everything else: saved copy first; if missing, network (and save it)
-  e.respondWith((async () => {
+  // everything else: saved copy first (opens at once, also without internet); if missing, network.
+  // The quiet background refresh is started here, synchronously, because Safari (iPhone) refuses
+  // e.waitUntil() once the handler has awaited something, which used to make the whole page fail.
+  let later = null;
+  const answer = (async () => {
     const c = await caches.open(VERSION);
-    const hit = await c.match(req, { ignoreSearch: true }) ||
-      (req.mode === 'navigate' ? (await c.match('./index.html')) || (await c.match('./')) : null);
-    if (hit) {
-      // refresh the saved copy quietly, so a new version arrives even if VERSION was not changed
-      e.waitUntil(refresh(c, req, hit));
-      return hit;
-    }
+    const key = nav ? url.origin + url.pathname : req.url;
+    const hit = (await c.match(req, { ignoreSearch: true })) || (await caches.match(req, { ignoreSearch: true })) || (nav ? await savedPage() : null);
+    if (hit) { later = () => refresh(c, key, hit); return hit; }
     try {
-      const r = await fetch(req);
-      if (r.ok && r.type === 'basic') c.put(req, r.clone());
+      const r = await (nav ? timeout(fetch(req), 8000) : fetch(req));
+      if (r.ok && r.type === 'basic') c.put(req, r.clone()).catch(() => { });
       return r;
     } catch (err) {
-      if (req.mode === 'navigate') return (await c.match('./index.html')) || Response.error();
+      if (nav) { const p = await savedPage(); if (p) return p; }
       return Response.error();
     }
-  })());
+  })().catch(async () => (nav && await savedPage()) || Response.error());
+  e.respondWith(answer);
+  try { e.waitUntil(answer.then(() => later && later())); } catch (err) { }
 });

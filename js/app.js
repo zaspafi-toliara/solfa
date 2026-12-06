@@ -121,6 +121,19 @@ window.SF = window.SF || {};
     window.scrollTo(0, 0);
   }
 
+  /** tells whether the app is saved on this device for use without internet */
+  async function offlineStatus(box) {
+    if (!box) return;
+    try {
+      const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+      const keys = window.caches ? await caches.keys() : [];
+      let n = 0, page = false;
+      for (const k of keys) { const c = await caches.open(k); n += (await c.keys()).length; page = page || !!(await c.match('./index.html', { ignoreSearch: true })); }
+      const ok = !!(reg && reg.active && navigator.serviceWorker.controller && page);
+      box.textContent = ok ? `✅ Vonona hampiasaina tsy misy internet (rakitra ${n} voatahiry · ${keys.join(', ')})`
+        : `⚠️ Mbola tsy voatahiry tanteraka ho an'ny offline. Sokafy indray mandeha misy internet, andraso kely, hidio dia sokafy indray.`;
+    } catch (e) { box.textContent = '⚠️ Tsy fantatra ny toetry ny offline amin\'ity navigateur ity.'; }
+  }
   function settingsDialog() {
     const u = SF.auth && SF.auth.user();
     modal(`<h3>⚙️ Fikirana</h3>
@@ -142,6 +155,7 @@ window.SF = window.SF || {};
           <select id="st-inst"><option value="piano">Piano</option><option value="organ">Orgue</option><option value="voice">Feo olona</option></select></label>
         <label class="f">Fanitsiana fahatarana mikrô (segondra): <b id="st-latv"></b>
           <input type="range" id="st-lat" min="0" max="0.35" step="0.01"></label>
+        <div id="st-off" class="pill" style="white-space:normal">… mijery raha voatahiry ho an'ny offline</div>
         <button class="pri" onclick="SF.ui.closeModal()">Vita</button>
         <button class="small" id="st-reset">Fafao ny fandrosoana rehetra</button>
       </div>`, sh => {
@@ -157,6 +171,7 @@ window.SF = window.SF || {};
       bind('#st-voice', 'voice'); bind('#st-oct', 'octFree'); bind('#st-retry', 'retry');
       bind('#st-tol', 'tol', Number, '#st-tolv'); bind('#st-sens', 'sens', Number);
       bind('#st-inst', 'inst'); bind('#st-lat', 'latency', Number, '#st-latv');
+      offlineStatus($('#st-off', sh));
       $('#st-reset', sh).onclick = () => { if (confirm('Hofafana tokoa ve ny fandrosoana?')) { store.set(pkey(), {}); toast('Voafafa'); } };
       if ($('#st-out', sh)) $('#st-out', sh).onclick = () => { if (confirm('Hivoaka ve?')) { SF.auth.logout(); location.reload(); } };
     });

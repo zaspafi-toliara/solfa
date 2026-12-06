@@ -41,6 +41,7 @@ Phones download the list and every song when they get the new version, so the so
 
 - Microphone needs **https** (GitHub Pages) or `localhost`. Opening `index.html` directly (file://) works only for the non-microphone parts and without offline install.
 - Local test from R: `servr::httd("/home/aroo/Documents/ZASpsafi/fianarana solfa")`
+- ⚙️ settings show whether the app is saved for offline use (✅ / ⚠️). `sw.js` starts its background refresh synchronously (Safari on iPhone refuses `waitUntil()` after an `await`, which made opening fail) and falls back to the saved page on any error.
 - After the first visit the app works offline (and updates itself even if `VERSION` was not changed — the phone re-checks every file in the background and asks to reopen the app when one changed): `sw.js` serves the app from the phone first (opens at once even with no or weak internet) and downloads a new version in the background when `deploy.R` has changed `VERSION`; a message then asks to reopen the app. In Chrome (Android): ⋮ → *Install app / Add to home screen*.
 - Songs and progress are stored on each phone (localStorage). Share songs with the `.json` export.
 
